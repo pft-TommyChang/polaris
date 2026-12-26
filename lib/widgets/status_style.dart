@@ -59,7 +59,7 @@ class StatusPill extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(right: 6),
       child: Tooltip(
-        message: '${enabled ? '停用' : '啟用'} $label',
+        message: '${enabled ? 'Hide' : 'Show'} $label',
         child: Semantics(
           button: true,
           toggled: enabled,

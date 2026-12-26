@@ -33,7 +33,7 @@ class IssueListPage extends StatelessWidget {
           appBar: AppBar(
             title: Text(switch (watch.assignee) {
               null => 'Open Issues',
-              '' => '未指派',
+              '' => 'New',
               final assignee => assignee,
             }),
             actions: [
@@ -44,7 +44,7 @@ class IssueListPage extends StatelessWidget {
                   watch.urlWithoutStatuses(hiddenStatuses),
                 ),
                 icon: const Icon(Icons.open_in_new, size: 16),
-                label: const Text('GitHub 查詢'),
+                label: const Text('Search on GitHub'),
               ),
               const SizedBox(width: 12),
             ],
@@ -64,12 +64,12 @@ class IssueListPage extends StatelessWidget {
                     const SizedBox(width: 7),
                     Text(
                       watch.status == null && hiddenStatuses.isNotEmpty
-                          ? '已篩選狀態'
+                          ? 'Filtered statuses'
                           : watch.statusLabel,
                       style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(width: 9),
-                    if (snapshot != null) Text('${snapshot.count} 隻 Issue'),
+                    if (snapshot != null) Text(plural(snapshot.count, 'issue')),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Tooltip(
@@ -100,7 +100,7 @@ class IssueListPage extends StatelessWidget {
                     vertical: 7,
                   ),
                   child: Text(
-                    snapshot == null ? error : '$error 顯示上次結果。',
+                    snapshot == null ? error : '$error Showing last results.',
                     style: TextStyle(color: scheme.onErrorContainer),
                   ),
                 ),
@@ -108,12 +108,16 @@ class IssueListPage extends StatelessWidget {
                 Expanded(
                   child: Center(
                     child: Text(
-                      error == null ? '正在讀取 Issue…' : '目前無法讀取這組 Issue。',
+                      error == null
+                          ? 'Loading issues…'
+                          : 'Unable to load these issues.',
                     ),
                   ),
                 )
               else if (snapshot.issues.isEmpty)
-                const Expanded(child: Center(child: Text('沒有符合條件的開放 Issue。')))
+                const Expanded(
+                  child: Center(child: Text('No matching open issues.')),
+                )
               else
                 Expanded(
                   child: ListView.separated(
@@ -128,7 +132,7 @@ class IssueListPage extends StatelessWidget {
                       final metadata = [
                         (issue.status ?? '').statusLabel,
                         issue.assignees.isEmpty
-                            ? '未指派'
+                            ? 'New'
                             : issue.assignees.join(', '),
                         date,
                         ...issue.labels,

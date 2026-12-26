@@ -52,10 +52,11 @@ class _RefreshControlState extends State<RefreshControl> {
             TimeOfDay.fromDateTime(due),
             alwaysUse24HourFormat: true,
           );
-    final nextLabel = '下次自動更新 $time';
+    final nextLabel = 'Next auto-refresh $time';
 
     return Tooltip(
-      message: '$nextLabel · 每 ${IssueMonitor.interval.inMinutes} 分鐘\n立即更新（⌘R）',
+      message:
+          '$nextLabel · Every ${IssueMonitor.interval.inMinutes} min\nRefresh now (⌘R)',
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -93,7 +94,7 @@ class _RefreshControlState extends State<RefreshControl> {
                     strokeAlign: CircularProgressIndicator.strokeAlignInside,
                     trackGap: 0,
                     strokeCap: StrokeCap.round,
-                    semanticsLabel: '自動更新進度',
+                    semanticsLabel: 'Auto-refresh progress',
                   ),
                 ),
               ],

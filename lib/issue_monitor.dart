@@ -93,6 +93,19 @@ class IssueMonitor extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Moves the repository card at [oldIndex] to [newIndex] (indices as in
+  /// [ReorderableList.onReorder]) and returns the reordered watches.
+  List<IssueWatch> moveRepository(int oldIndex, int newIndex) {
+    final keys = _repositories.keys.toList();
+    if (newIndex > oldIndex) newIndex--;
+    keys.insert(newIndex, keys.removeAt(oldIndex));
+    final reordered = [
+      for (final key in keys) ..._watches.where((w) => w.repoKey == key),
+    ];
+    replaceWatches(reordered);
+    return reordered;
+  }
+
   WatchedIssues resultFor(IssueWatch watch) {
     final repo = _repositories[watch.repoKey];
     return WatchedIssues(
@@ -163,7 +176,7 @@ class IssueMonitor extends ChangeNotifier {
       return WatchedIssues(
         repo.watch,
         snapshot: repo.snapshot,
-        error: '無法讀取 GitHub Issues。',
+        error: 'Unable to load GitHub issues.',
       );
     }
   }

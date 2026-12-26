@@ -3,6 +3,26 @@ import 'package:polaris/github_issues.dart';
 import 'package:polaris/issue_monitor.dart';
 
 void main() {
+  test('moves a repository card with all of its watches', () {
+    const a = IssueWatch('example/a');
+    const aAlice = IssueWatch('example/a', 'alice');
+    const b = IssueWatch('example/b');
+    const c = IssueWatch('example/c');
+    final monitor = IssueMonitor(
+      watches: [a, b, aAlice, c],
+      openIssues: (_) async => IssueSnapshot(const []),
+    );
+    addTearDown(monitor.dispose);
+
+    expect(monitor.moveRepository(0, 3), [b, c, a, aAlice]);
+    expect(monitor.repositories.map((repo) => repo.watch.repository), [
+      'example/b',
+      'example/c',
+      'example/a',
+    ]);
+    expect(monitor.moveRepository(2, 0), [a, aAlice, b, c]);
+  });
+
   test(
     'fetches each repo once and filters its complete open issues locally',
     () async {
@@ -47,7 +67,7 @@ void main() {
         watches: [first, second],
         openIssues: (repository) async {
           if (failFirst && repository == first.repository) {
-            throw const GitHubFailure('GitHub 連線失敗');
+            throw const GitHubFailure('GitHub connection failed');
           }
           return IssueSnapshot.fromRepository([
             _issue(1),
@@ -67,7 +87,7 @@ void main() {
 
       expect(monitor.lastCompleteRefresh, firstRefresh);
       expect(monitor.resultFor(first).count, 1);
-      expect(monitor.resultFor(first).error, 'GitHub 連線失敗');
+      expect(monitor.resultFor(first).error, 'GitHub connection failed');
       expect(monitor.resultFor(second).count, 2);
       expect(monitor.countFor(), 3);
     },

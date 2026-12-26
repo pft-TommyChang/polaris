@@ -4,9 +4,12 @@ import 'dart:io';
 
 const defaultRepository = 'perfect-corp/YouCamPerfect';
 
+String plural(int count, String noun) =>
+    '$count ${count == 1 ? noun : '${noun}s'}';
+
 extension IssueStatusLabel on String {
   String get statusLabel => switch (toLowerCase()) {
-    '' => '未設定狀態',
+    '' => 'No status',
     'in review' => 'Review',
     _ => this,
   };
@@ -30,12 +33,12 @@ class IssueWatch {
   bool get hasFilters => assignee != null || status != null;
 
   String get name => switch (assignee) {
-    null => '全部 assignee',
-    '' => '未指派',
+    null => 'All assignees',
+    '' => 'New',
     final login => login.startsWith('pft-') ? login.substring(4) : login,
   };
 
-  String get statusLabel => status?.statusLabel ?? '所有狀態';
+  String get statusLabel => status?.statusLabel ?? 'All statuses';
 
   String get query => [
     'is:issue',
@@ -172,20 +175,29 @@ class GitHubFailure implements Exception {
       RegExp(r'http (\d{3})').firstMatch(message)?.group(1) ?? '',
     );
     if (message.contains('rate limit') || status == 429) {
-      return GitHubFailure('GitHub 查詢已達頻率上限，請稍後再試。', httpStatus: status);
+      return GitHubFailure(
+        'GitHub rate limit reached. Please try again later.',
+        httpStatus: status,
+      );
     }
     if (message.contains('gh auth login') ||
         status == 401 ||
         message.contains('bad credentials')) {
-      return GitHubFailure('請在終端機執行 gh auth login，再重新整理。', httpStatus: status);
-    }
-    if (status == 403 || status == 404 || status == 422) {
       return GitHubFailure(
-        'GitHub 無法讀取這項資料。請確認 repo 存在，且登入帳號有讀取權限。',
+        'Run gh auth login in Terminal, then refresh.',
         httpStatus: status,
       );
     }
-    return GitHubFailure('無法連線到 GitHub，請稍後再試。', httpStatus: status);
+    if (status == 403 || status == 404 || status == 422) {
+      return GitHubFailure(
+        'GitHub could not read this data. Make sure the repo exists and the signed-in account has read access.',
+        httpStatus: status,
+      );
+    }
+    return GitHubFailure(
+      'Unable to connect to GitHub. Please try again later.',
+      httpStatus: status,
+    );
   }
 }
 
@@ -263,7 +275,7 @@ class GitHubIssues {
     } on GitHubFailure catch (error) {
       if (error.httpStatus != 404) rethrow;
       throw const GitHubFailure(
-        'GitHub 未提供此 repo 的 Issue status，請確認功能已開啟且登入帳號有讀取權限。',
+        'GitHub did not return issue statuses for this repo. Make sure the feature is enabled and the signed-in account has read access.',
       );
     }
   }
@@ -326,7 +338,7 @@ class GitHubIssues {
         environment: const {'GH_PROMPT_DISABLED': '1'},
       );
     } on ProcessException {
-      throw const GitHubFailure('無法啟動 GitHub CLI（gh）。');
+      throw const GitHubFailure('Unable to start GitHub CLI (gh).');
     }
 
     // Drain both streams while waiting for the process to exit.
@@ -341,7 +353,7 @@ class GitHubIssues {
       ]).timeout(timeout);
     } on TimeoutException {
       process.kill(ProcessSignal.sigkill);
-      throw const GitHubFailure('GitHub 查詢逾時，請重新整理。');
+      throw const GitHubFailure('GitHub request timed out. Please refresh.');
     }
 
     if (result[0] != 0) {
@@ -358,9 +370,9 @@ class GitHubIssues {
                   .map(jsonDecode),
       );
     } on FormatException {
-      throw const GitHubFailure('GitHub 回傳了無法讀取的資料。');
+      throw const GitHubFailure('GitHub returned unreadable data.');
     } on TypeError {
-      throw const GitHubFailure('GitHub 回傳了無法讀取的資料。');
+      throw const GitHubFailure('GitHub returned unreadable data.');
     }
   }
 
@@ -377,6 +389,8 @@ class GitHubIssues {
       final gh = File('$directory/gh');
       if (gh.existsSync()) return gh.path;
     }
-    throw const GitHubFailure('請在終端機執行 brew install gh，再登入 GitHub。');
+    throw const GitHubFailure(
+      'Run brew install gh in Terminal, then sign in to GitHub.',
+    );
   }
 }

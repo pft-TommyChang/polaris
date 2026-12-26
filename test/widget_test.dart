@@ -111,13 +111,11 @@ void main() {
       expect(find.text(defaultRepository), findsNothing);
       expect(find.text('Review'), findsOneWidget);
       expect(find.text('In review'), findsNothing);
-      final repoTotal = find.text('1 個 repo');
-      final issueTotal = find.text('3 隻 open issue');
-      expect(
-        tester.getTopLeft(issueTotal).dy,
-        greaterThan(tester.getTopLeft(repoTotal).dy),
-      );
-      for (final label in ['GitHub Issue Monitor', '每 10 分鐘更新']) {
+      expect(find.text('GitHub Issue Monitor'), findsNothing);
+      for (final label in [
+        '1 repo · 3 open issues',
+        'Refreshes every 10 min',
+      ]) {
         final footerText = find.textContaining(label);
         final text = tester.widget<Text>(footerText);
         expect(text.maxLines, 1);
@@ -155,12 +153,16 @@ void main() {
       expect(tester.widget<StatusPill>(reviewToggle).enabled, isFalse);
       expect(tester.widget<StatusPill>(todoToggle).enabled, isTrue);
       expect(find.text('CarlWang'), findsNothing);
-      expect(find.text('未指派'), findsOneWidget);
+      expect(find.text('New 1'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey(IssueWatch(defaultRepository, ''))),
+        findsNothing,
+      );
 
       for (final entry in {
         'Todo 1': 'status:"Todo"',
         'Review 1': 'status:"In review"',
-        '未設定狀態 1': 'no:status',
+        'No status 1': 'no:status',
       }.entries) {
         await tester.tap(find.text(entry.key));
         await tester.pumpAndSettle();
@@ -177,13 +179,13 @@ void main() {
       expect(tester.widget<StatusPill>(reviewToggle).enabled, isFalse);
       expect(tester.widget<StatusPill>(noStatusToggle).enabled, isTrue);
       expect(tester.widget<StatusPill>(todoToggle).enabled, isTrue);
-      expect(find.text('未指派'), findsOneWidget);
+      expect(find.text('New 1'), findsOneWidget);
 
       await tester.tap(noStatusToggle);
       await tester.pumpAndSettle();
       expect(tester.widget<StatusPill>(noStatusToggle).enabled, isFalse);
       expect(tester.widget<StatusPill>(reviewToggle).enabled, isFalse);
-      expect(find.text('未指派'), findsNothing);
+      expect(find.text('New 1'), findsNothing);
 
       const member = IssueWatch(defaultRepository, 'pft-AfraTsai');
       final bar = tester.getRect(find.byKey(const ValueKey(member)));
@@ -195,12 +197,12 @@ void main() {
         'is:issue is:open assignee:pft-AfraTsai -status:"In review" has:status',
       );
       expect(github.openedUrls, hasLength(4));
-      expect(find.text('GitHub 查詢'), findsNothing);
+      expect(find.text('Search on GitHub'), findsNothing);
       expect(find.text('AfraTsai'), findsOneWidget);
 
       await tester.tap(todoToggle);
       await tester.pumpAndSettle();
-      expect(find.text('已關閉所有狀態'), findsOneWidget);
+      expect(find.text('All statuses hidden'), findsOneWidget);
 
       for (final toggle in [todoToggle, reviewToggle, noStatusToggle]) {
         await tester.tap(toggle);
@@ -278,7 +280,7 @@ void main() {
       await tester.pump();
       expect(segment('Todo', hovered: true), findsOneWidget);
       expect(segment('In review', hovered: true), findsOneWidget);
-      expect(find.textContaining('AfraTsai · 3 隻'), findsNothing);
+      expect(find.textContaining('AfraTsai · 3 '), findsNothing);
       expect(
         find.descendant(of: bar, matching: find.text('AfraTsai')),
         findsOneWidget,
@@ -305,7 +307,7 @@ void main() {
       expect(segment('Todo'), findsOneWidget);
       expect(tooltip, findsNothing);
 
-      expect(find.text('所有狀態'), findsNothing);
+      expect(find.text('All statuses'), findsNothing);
       expect(
         find.descendant(of: bar, matching: find.text('3')),
         findsOneWidget,
@@ -406,20 +408,20 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await tap(find.byTooltip('監控設定'));
-    await tap(find.text('新增監控'));
+    await tap(find.byTooltip('Watch settings'));
+    await tap(find.text('Add Watch'));
     await tap(find.text('Repo'));
     await tap(find.text('example/first'));
-    await tap(find.text('儲存'));
+    await tap(find.text('Save'));
 
     expect(store.watches, [const IssueWatch('example/first')]);
     expect(find.text('first'), findsOneWidget);
-    expect(find.text('全部 open issues'), findsOneWidget);
+    expect(find.text('All open issues'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
 
-    expect(find.text('未指派'), findsOneWidget);
-    await tap(find.byTooltip('查看全部 open issues'));
+    expect(find.text('New 1'), findsOneWidget);
+    await tap(find.byTooltip('View all open issues'));
     expect(find.text('Open Issues'), findsOneWidget);
     expect(find.text('#44  Unassigned open issue'), findsOneWidget);
     expect(find.text('#45  Assigned open issue'), findsOneWidget);
@@ -445,16 +447,16 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await tap(find.byTooltip('監控設定'));
+    await tap(find.byTooltip('Watch settings'));
     expect(find.text('GitHub CLI · example-user'), findsOneWidget);
-    await tap(find.text('新增監控'));
+    await tap(find.text('Add Watch'));
     await tap(find.text('Repo'));
     await tap(find.text('example/first'));
-    await tap(find.text('Assignee（選填）'));
+    await tap(find.text('Assignee (optional)'));
     await tap(find.text('first-user'));
-    await tap(find.text('Status（選填）'));
+    await tap(find.text('Status (optional)'));
     await tap(find.text('Review'));
-    await tap(find.text('儲存'));
+    await tap(find.text('Save'));
 
     const saved = IssueWatch('example/first', 'first-user', 'In review');
     expect(store.watches, [saved]);
@@ -464,30 +466,30 @@ void main() {
     );
     expect(find.text('first-user · Review'), findsOneWidget);
 
-    await tap(find.byTooltip('修改監控'));
+    await tap(find.byTooltip('Edit watch'));
     await tap(find.text('Repo'));
     await tap(find.text('example/second'));
     final saveButton = tester.widget<FilledButton>(
-      find.widgetWithText(FilledButton, '儲存'),
+      find.widgetWithText(FilledButton, 'Save'),
     );
     expect(saveButton.onPressed, isNotNull);
-    expect(find.text('全部 assignee'), findsOneWidget);
-    expect(find.text('所有狀態'), findsOneWidget);
-    await tap(find.text('Assignee（選填）'));
+    expect(find.text('All assignees'), findsOneWidget);
+    expect(find.text('All statuses'), findsOneWidget);
+    await tap(find.text('Assignee (optional)'));
     await tap(find.text('second-user'));
-    await tap(find.text('Status（選填）'));
+    await tap(find.text('Status (optional)'));
     await tap(find.text('In progress'));
-    await tap(find.text('儲存'));
+    await tap(find.text('Save'));
 
     expect(store.watches, [
       const IssueWatch('example/second', 'second-user', 'In progress'),
     ]);
     expect(find.text('second-user · In progress'), findsOneWidget);
 
-    await tap(find.byTooltip('刪除監控'));
+    await tap(find.byTooltip('Delete watch'));
     expect(store.watches, isEmpty);
     expect(monitor.watches, isEmpty);
-    expect(find.text('目前沒有監控項目。'), findsOneWidget);
+    expect(find.text('No watches yet.'), findsOneWidget);
   });
 }
 

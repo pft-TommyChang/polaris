@@ -37,6 +37,18 @@ class _DashboardState extends State<Dashboard> {
     });
   }
 
+  Future<void> _moveRepository(int oldIndex, int newIndex) async {
+    final watches = widget.monitor.moveRepository(oldIndex, newIndex);
+    try {
+      await widget.store.save(watches);
+    } on Exception {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unable to save the new card order.')),
+      );
+    }
+  }
+
   void _openSettings() {
     Navigator.of(context).push<void>(
       MaterialPageRoute(
@@ -68,6 +80,7 @@ class _DashboardState extends State<Dashboard> {
           listenable: monitor,
           builder: (context, _) {
             final repositories = monitor.repositories;
+            final repoList = repositories.toList();
             final statuses = monitor.statuses;
             final hiddenStatuses = _hiddenStatuses.intersection(statuses);
             final total = monitor.countFor();
@@ -75,7 +88,8 @@ class _DashboardState extends State<Dashboard> {
                 .where((repo) => repo.error != null)
                 .toList();
             final lastRefresh = monitor.lastCompleteRefresh;
-            final intervalLabel = '每 ${IssueMonitor.interval.inMinutes} 分鐘更新';
+            final intervalLabel =
+                'Refreshes every ${IssueMonitor.interval.inMinutes} min';
             final localizations = MaterialLocalizations.of(context);
             final labelTime = lastRefresh == null
                 ? '—'
@@ -88,11 +102,13 @@ class _DashboardState extends State<Dashboard> {
               failures.isNotEmpty,
               lastRefresh,
             )) {
-              (true, _, _) => '正在更新 GitHub Issues…',
-              (false, true, null) => '有 ${failures.length} 個 repo 更新失敗',
-              (false, true, _) => '部分更新失敗 · 完整更新 $labelTime',
+              (true, _, _) => 'Refreshing GitHub issues…',
+              (false, true, null) =>
+                '${plural(failures.length, 'repo')} failed to refresh',
+              (false, true, _) =>
+                'Partial refresh failed · Last full refresh $labelTime',
               (false, false, null) => intervalLabel,
-              (false, false, _) => '更新於 $labelTime · $intervalLabel',
+              (false, false, _) => 'Updated $labelTime · $intervalLabel',
             };
 
             return Scaffold(
@@ -141,65 +157,96 @@ class _DashboardState extends State<Dashboard> {
                     ),
                   ),
                   Expanded(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (failures.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: _RefreshWarning(failures: failures),
-                            ),
-                          if (repositories.isEmpty)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 30),
-                              child: Center(
-                                child: OutlinedButton.icon(
-                                  icon: const Icon(Icons.settings_outlined),
-                                  onPressed: _openSettings,
-                                  label: const Text('設定監控項目'),
-                                ),
-                              ),
-                            ),
-                          for (final repo in repositories)
-                            Padding(
-                              key: ValueKey(repo.watch.repoKey),
-                              padding: const EdgeInsets.symmetric(vertical: 4),
-                              child: IssueCard(
-                                repo: repo,
-                                watches: monitor.watches
-                                    .where(
-                                      (watch) =>
-                                          watch.repoKey == repo.watch.repoKey,
-                                    )
-                                    .toList(),
-                                hiddenStatuses: hiddenStatuses,
-                                collapsed: _collapsed.contains(
-                                  repo.watch.repoKey,
-                                ),
-                                onOpenGitHub: (url) =>
-                                    openGitHubLink(context, widget.github, url),
-                                onCollapse: () => setState(() {
-                                  if (!_collapsed.remove(repo.watch.repoKey)) {
-                                    _collapsed.add(repo.watch.repoKey);
-                                  }
-                                }),
-                                onOpenGroup: (watch, hidden) =>
-                                    Navigator.of(context).push<void>(
-                                      MaterialPageRoute<void>(
-                                        builder: (_) => IssueListPage(
-                                          monitor: monitor,
-                                          github: widget.github,
-                                          watch: watch,
-                                          hiddenStatuses: hidden,
+                    child: CustomScrollView(
+                      slivers: [
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+                          sliver: SliverToBoxAdapter(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (failures.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 8),
+                                    child: _RefreshWarning(failures: failures),
+                                  ),
+                                if (repositories.isEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 30,
+                                    ),
+                                    child: Center(
+                                      child: OutlinedButton.icon(
+                                        icon: const Icon(
+                                          Icons.settings_outlined,
                                         ),
+                                        onPressed: _openSettings,
+                                        label: const Text('Set Up Watches'),
                                       ),
                                     ),
-                              ),
+                                  ),
+                              ],
                             ),
-                        ],
-                      ),
+                          ),
+                        ),
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                          sliver: SliverReorderableList(
+                            itemCount: repoList.length,
+                            onReorder: _moveRepository,
+                            proxyDecorator: (child, _, _) => Material(
+                              type: MaterialType.transparency,
+                              child: child,
+                            ),
+                            itemBuilder: (context, index) {
+                              final repo = repoList[index];
+                              return Padding(
+                                key: ValueKey(repo.watch.repoKey),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 4,
+                                ),
+                                child: IssueCard(
+                                  reorderIndex: index,
+                                  repo: repo,
+                                  watches: monitor.watches
+                                      .where(
+                                        (watch) =>
+                                            watch.repoKey == repo.watch.repoKey,
+                                      )
+                                      .toList(),
+                                  hiddenStatuses: hiddenStatuses,
+                                  collapsed: _collapsed.contains(
+                                    repo.watch.repoKey,
+                                  ),
+                                  onOpenGitHub: (url) => openGitHubLink(
+                                    context,
+                                    widget.github,
+                                    url,
+                                  ),
+                                  onCollapse: () => setState(() {
+                                    if (!_collapsed.remove(
+                                      repo.watch.repoKey,
+                                    )) {
+                                      _collapsed.add(repo.watch.repoKey);
+                                    }
+                                  }),
+                                  onOpenGroup: (watch, hidden) =>
+                                      Navigator.of(context).push<void>(
+                                        MaterialPageRoute<void>(
+                                          builder: (_) => IssueListPage(
+                                            monitor: monitor,
+                                            github: widget.github,
+                                            watch: watch,
+                                            hiddenStatuses: hidden,
+                                          ),
+                                        ),
+                                      ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   Material(
@@ -215,11 +262,17 @@ class _DashboardState extends State<Dashboard> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text(
-                                  'GitHub Issue Monitor',
+                                Text(
+                                  [
+                                    plural(repositories.length, 'repo'),
+                                    if (total != null)
+                                      plural(total, 'open issue'),
+                                  ].join(' · '),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(fontWeight: FontWeight.w600),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                                 Text(
                                   refreshInfo,
@@ -232,32 +285,9 @@ class _DashboardState extends State<Dashboard> {
                               ],
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.folder_outlined,
-                                    size: 16,
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Text('${repositories.length} 個 repo'),
-                                ],
-                              ),
-                              if (total != null)
-                                Text(
-                                  '$total 隻 open issue',
-                                  style: theme.textTheme.labelMedium,
-                                ),
-                            ],
-                          ),
                           const SizedBox(width: 6),
                           IconButton(
-                            tooltip: '監控設定',
+                            tooltip: 'Watch settings',
                             onPressed: _openSettings,
                             icon: const Icon(Icons.settings_outlined),
                           ),
@@ -297,7 +327,9 @@ class _RefreshWarning extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              showingPrevious ? '$messages 失敗的分組保留上次結果。' : messages,
+              showingPrevious
+                  ? '$messages Failed groups show their last results.'
+                  : messages,
               style: TextStyle(color: scheme.onErrorContainer, fontSize: 12),
             ),
           ),

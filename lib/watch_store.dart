@@ -27,7 +27,7 @@ class WatchStore {
   }
 
   List<IssueWatch> _recoverDefaults() {
-    loadWarning = '無法讀取本機設定，目前顯示預設監控項目。';
+    loadWarning = 'Unable to read local settings. Showing default watches.';
     return issueWatches;
   }
 

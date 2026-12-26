@@ -36,7 +36,7 @@ class _SettingsPageState extends State<SettingsPage> {
           onSave: (watch) async {
             final watches = _watches;
             if (watch != editing && watches.contains(watch)) {
-              return '這組 repo、assignee 和 status 已經在監控清單中。';
+              return 'This repo, assignee and status combination is already being watched.';
             }
             if (editing == null) {
               watches.add(watch);
@@ -66,7 +66,7 @@ class _SettingsPageState extends State<SettingsPage> {
       widget.monitor.replaceWatches(watches);
       return null;
     } on Exception {
-      return '無法儲存 Polaris 的監控設定。';
+      return 'Unable to save Polaris watch settings.';
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -77,12 +77,12 @@ class _SettingsPageState extends State<SettingsPage> {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('監控設定'),
+        title: const Text('Watch Settings'),
         actions: [
           TextButton.icon(
             onPressed: _saving ? null : _edit,
             icon: const Icon(Icons.add),
-            label: const Text('新增監控'),
+            label: const Text('Add Watch'),
           ),
           const SizedBox(width: 12),
         ],
@@ -104,11 +104,11 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                   subtitle: Text(
                     snapshot.connectionState == ConnectionState.waiting
-                        ? '正在確認 GitHub 帳號…'
+                        ? 'Checking GitHub account…'
                         : _accountMessage(snapshot),
                   ),
                   trailing: IconButton(
-                    tooltip: '重新確認 GitHub 登入',
+                    tooltip: 'Recheck GitHub sign-in',
                     icon: const Icon(Icons.refresh),
                     onPressed: () =>
                         setState(() => _login = widget.github.currentLogin()),
@@ -124,7 +124,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   title: Text(warning),
                 ),
               const Divider(height: 1),
-              if (watches.isEmpty) const ListTile(title: Text('目前沒有監控項目。')),
+              if (watches.isEmpty)
+                const ListTile(title: Text('No watches yet.')),
               for (final watch in watches)
                 ListTile(
                   title: Tooltip(
@@ -137,20 +138,20 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                   subtitle: Text(
                     watch.hasFilters
-                        ? '${watch.assignee ?? '全部 assignee'} · ${watch.statusLabel}'
-                        : '全部 open issues',
+                        ? '${watch.assignee ?? 'All assignees'} · ${watch.statusLabel}'
+                        : 'All open issues',
                   ),
                   onTap: _saving ? null : () => _edit(watch),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       IconButton(
-                        tooltip: '修改監控',
+                        tooltip: 'Edit watch',
                         icon: const Icon(Icons.edit_outlined),
                         onPressed: _saving ? null : () => _edit(watch),
                       ),
                       IconButton(
-                        tooltip: '刪除監控',
+                        tooltip: 'Delete watch',
                         icon: const Icon(Icons.delete_outline),
                         onPressed: _saving ? null : () => _delete(watch),
                       ),
@@ -167,8 +168,8 @@ class _SettingsPageState extends State<SettingsPage> {
   String _accountMessage(AsyncSnapshot<String> snapshot) {
     return switch (snapshot.error) {
       GitHubFailure(:final message) => message,
-      null => '沿用本機 gh 的登入',
-      _ => '無法確認 GitHub 登入。',
+      null => 'Using local gh sign-in',
+      _ => 'Unable to verify GitHub sign-in.',
     };
   }
 }

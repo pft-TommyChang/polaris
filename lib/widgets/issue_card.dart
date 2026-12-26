@@ -20,6 +20,7 @@ class IssueCard extends StatelessWidget {
     required this.onOpenGitHub,
     required this.onCollapse,
     required this.onOpenGroup,
+    this.reorderIndex,
   });
 
   final WatchedIssues repo;
@@ -29,6 +30,9 @@ class IssueCard extends StatelessWidget {
   final ValueChanged<Uri> onOpenGitHub;
   final VoidCallback onCollapse;
   final void Function(IssueWatch watch, Set<String> hiddenStatuses) onOpenGroup;
+
+  /// Index in the enclosing [ReorderableList]; shows a drag handle when set.
+  final int? reorderIndex;
 
   @override
   Widget build(BuildContext context) {
@@ -44,6 +48,11 @@ class IssueCard extends StatelessWidget {
     }
     final hiddenInRepo = hiddenStatuses.intersection(counts.keys.toSet());
     final allHidden = counts.isNotEmpty && hiddenInRepo.length == counts.length;
+    final newCount =
+        (repo.snapshot?.withoutStatuses(hiddenInRepo).issues ??
+                const <GitHubIssue>[])
+            .where((issue) => issue.assignees.isEmpty)
+            .length;
     final dark = theme.brightness == Brightness.dark;
     final cardBackground = dark ? const Color(0xff212121) : Colors.white;
     final headerBackground = dark ? Colors.black54 : const Color(0xffdce7f3);
@@ -86,44 +95,70 @@ class IssueCard extends StatelessWidget {
           children: [
             Ink(
               color: headerBackground,
-              child: InkWell(
-                onTap: () => onOpenGroup(repo.watch, const {}),
-                child: SizedBox(
-                  height: _bannerHeight,
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 12, right: 18),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.folder_outlined, size: 20),
-                        const SizedBox(width: 6),
-                        Expanded(
+              child: SizedBox(
+                height: _bannerHeight,
+                child: Row(
+                  children: [
+                    if (reorderIndex case final index?)
+                      ReorderableDragStartListener(
+                        index: index,
+                        child: const MouseRegion(
+                          cursor: SystemMouseCursors.grab,
                           child: Tooltip(
-                            message: repository,
-                            child: Text(
-                              repo.watch.repoName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w500,
+                            message: 'Drag to reorder',
+                            child: Padding(
+                              padding: EdgeInsets.fromLTRB(12, 0, 6, 0),
+                              child: SizedBox(
+                                height: _bannerHeight,
+                                child: Icon(
+                                  Icons.drag_handle_outlined,
+                                  size: 20,
+                                ),
                               ),
                             ),
                           ),
                         ),
-                        const SizedBox(width: 12),
-                        Tooltip(
-                          message: '查看全部 open issues',
-                          child: Text(
-                            repo.count?.toString() ?? '—',
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                            ),
+                      )
+                    else
+                      const SizedBox(width: 12),
+                    Expanded(
+                      child: InkWell(
+                        onTap: () => onOpenGroup(repo.watch, const {}),
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 18),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Tooltip(
+                                  message: repository,
+                                  child: Text(
+                                    repo.watch.repoName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Tooltip(
+                                message: 'View all open issues',
+                                child: Text(
+                                  repo.count?.toString() ?? '—',
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ],
+                      ),
                     ),
-                  ),
+                  ],
                 ),
               ),
             ),
@@ -139,11 +174,11 @@ class IssueCard extends StatelessWidget {
                             child: Text(
                               repo.snapshot == null
                                   ? (repo.error == null
-                                        ? '正在讀取 open issues…'
-                                        : '無法載入 open issues')
+                                        ? 'Loading open issues…'
+                                        : 'Unable to load open issues')
                                   : allHidden
-                                  ? '已關閉所有狀態'
-                                  : '沒有符合條件的 open issues',
+                                  ? 'All statuses hidden'
+                                  : 'No matching open issues',
                             ),
                           )
                         : LayoutBuilder(
@@ -206,10 +241,26 @@ class IssueCard extends StatelessWidget {
                           scrollDirection: Axis.horizontal,
                           child: Row(
                             children: [
+                              if (newCount > 0)
+                                _Tag(
+                                  label: 'New $newCount',
+                                  color: dark
+                                      ? Colors.pink.shade900
+                                      : const Color(0xffa22a6d),
+                                  tooltip: 'View unassigned issues',
+                                  onTap: () => onOpenGroup(
+                                    IssueWatch(repository, ''),
+                                    hiddenInRepo,
+                                  ),
+                                ),
                               for (final entry in counts.entries)
-                                _StatusTag(
-                                  status: entry.key,
-                                  count: entry.value,
+                                _Tag(
+                                  label:
+                                      '${entry.key.statusLabel} ${entry.value}',
+                                  color: entry.key.colorFor(context),
+                                  tooltip:
+                                      'Open ${entry.key.statusLabel} on GitHub',
+                                  external: true,
                                   onTap: () => onOpenGitHub(
                                     IssueWatch(repository, null, entry.key).url,
                                   ),
@@ -219,7 +270,9 @@ class IssueCard extends StatelessWidget {
                         ),
                       ),
                       IconButton(
-                        tooltip: collapsed ? '展開成員圖表' : '收合成員圖表',
+                        tooltip: collapsed
+                            ? 'Expand member chart'
+                            : 'Collapse member chart',
                         onPressed: onCollapse,
                         constraints: const BoxConstraints.tightFor(
                           width: 20,
@@ -249,7 +302,7 @@ class IssueCard extends StatelessWidget {
     if (watches.every((watch) => watch.hasFilters)) {
       return [
         for (final watch in watches)
-          if (!hidden.contains(watch.status))
+          if (watch.assignee != '' && !hidden.contains(watch.status))
             WatchedIssues(
               watch,
               snapshot: snapshot?.forWatch(watch),
@@ -260,8 +313,7 @@ class IssueCard extends StatelessWidget {
 
     final members = <String, List<GitHubIssue>>{};
     for (final issue in snapshot?.issues ?? const <GitHubIssue>[]) {
-      final assignees = issue.assignees.isEmpty ? const [''] : issue.assignees;
-      for (final assignee in assignees) {
+      for (final assignee in issue.assignees) {
         (members[assignee] ??= []).add(issue);
       }
     }
@@ -340,11 +392,11 @@ class _MemberBarState extends State<_MemberBar> {
             .map((segment) => '${segment.status.statusLabel}: ${segment.count}')
             .join(' · '),
       if (group.error != null)
-        count == null ? '讀取失敗' : '上次結果'
+        count == null ? 'Failed to load' : 'Last results'
       else if (count == null)
-        '讀取中'
+        'Loading'
       else if (segments.isEmpty)
-        '沒有符合條件的 Issue',
+        'No matching issues',
     ].join('\n');
     const labelStyle = TextStyle(fontWeight: FontWeight.w700, fontSize: 11);
 
@@ -441,26 +493,29 @@ class _MemberBarState extends State<_MemberBar> {
   }
 }
 
-class _StatusTag extends StatelessWidget {
-  const _StatusTag({
-    required this.status,
-    required this.count,
+class _Tag extends StatelessWidget {
+  const _Tag({
+    required this.label,
+    required this.color,
+    required this.tooltip,
     required this.onTap,
+    this.external = false,
   });
 
-  final String status;
-  final int count;
+  final String label;
+  final Color color;
+  final String tooltip;
   final VoidCallback onTap;
+  final bool external;
 
   @override
   Widget build(BuildContext context) {
     const radius = BorderRadius.all(Radius.circular(4));
-    final label = status.statusLabel;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 2),
       child: Tooltip(
-        message: '在 GitHub 開啟 $label',
+        message: tooltip,
         child: Semantics(
           button: true,
           child: InkWell(
@@ -469,15 +524,12 @@ class _StatusTag extends StatelessWidget {
             child: Ink(
               height: 18,
               padding: const EdgeInsets.symmetric(horizontal: 5),
-              decoration: BoxDecoration(
-                color: status.colorFor(context),
-                borderRadius: radius,
-              ),
+              decoration: BoxDecoration(color: color, borderRadius: radius),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    '$label $count',
+                    label,
                     maxLines: 1,
                     style: const TextStyle(
                       color: Colors.white,
@@ -485,8 +537,10 @@ class _StatusTag extends StatelessWidget {
                       fontSize: 10,
                     ),
                   ),
-                  const SizedBox(width: 3),
-                  const Icon(Icons.north_east, color: Colors.white, size: 9),
+                  if (external) ...[
+                    const SizedBox(width: 3),
+                    const Icon(Icons.north_east, color: Colors.white, size: 9),
+                  ],
                 ],
               ),
             ),

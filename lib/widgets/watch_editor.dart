@@ -40,8 +40,8 @@ class _WatchEditorState extends State<WatchEditor> {
     final repository = await showDialog<String>(
       context: context,
       builder: (context) => _ChoiceDialog(
-        title: '選擇 repo',
-        searchHint: 'Repo 名稱或 owner/repo',
+        title: 'Choose repo',
+        searchHint: 'Repo name or owner/repo',
         load: widget.github.repositories,
       ),
     );
@@ -62,10 +62,10 @@ class _WatchEditorState extends State<WatchEditor> {
     final option = await showDialog<String>(
       context: context,
       builder: (context) => _ChoiceDialog(
-        title: '選擇 $field',
-        searchHint: '搜尋 $field',
+        title: 'Choose $field',
+        searchHint: 'Search $field',
         loadChoices: () => load(_repository!),
-        allLabel: field == 'assignee' ? '全部 assignee' : '所有狀態',
+        allLabel: field == 'assignee' ? 'All assignees' : 'All statuses',
         labelFor: field == 'status' ? (status) => status.statusLabel : null,
       ),
     );
@@ -99,13 +99,13 @@ class _WatchEditorState extends State<WatchEditor> {
       canPop: !_saving,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(widget.editing == null ? '新增監控' : '修改監控'),
+          title: Text(widget.editing == null ? 'Add Watch' : 'Edit Watch'),
           actions: [
             Padding(
               padding: const EdgeInsets.only(right: 14),
               child: FilledButton(
                 onPressed: canFilter ? _save : null,
-                child: Text(_saving ? '儲存中…' : '儲存'),
+                child: Text(_saving ? 'Saving…' : 'Save'),
               ),
             ),
           ],
@@ -116,14 +116,14 @@ class _WatchEditorState extends State<WatchEditor> {
             _ChoiceTile(
               icon: Icons.folder_outlined,
               label: 'Repo',
-              value: _repository ?? '尚未選擇',
+              value: _repository ?? 'Not selected',
               onTap: _saving ? null : _chooseRepository,
             ),
             const Divider(height: 1),
             _ChoiceTile(
               icon: Icons.person_outline,
-              label: 'Assignee（選填）',
-              value: _assignee ?? '全部 assignee',
+              label: 'Assignee (optional)',
+              value: _assignee ?? 'All assignees',
               onTap: canFilter
                   ? () => _choose(
                       'assignee',
@@ -135,8 +135,8 @@ class _WatchEditorState extends State<WatchEditor> {
             const Divider(height: 1),
             _ChoiceTile(
               icon: Icons.flag_outlined,
-              label: 'Status（選填）',
-              value: _status?.statusLabel ?? '所有狀態',
+              label: 'Status (optional)',
+              value: _status?.statusLabel ?? 'All statuses',
               onTap: canFilter
                   ? () => _choose(
                       'status',
@@ -239,7 +239,7 @@ class _ChoiceDialogState extends State<_ChoiceDialog> {
                   ),
                   IconButton(
                     icon: const Icon(Icons.close),
-                    tooltip: '取消選擇',
+                    tooltip: 'Clear selection',
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
@@ -254,7 +254,7 @@ class _ChoiceDialogState extends State<_ChoiceDialog> {
                   suffixIcon: remote
                       ? IconButton(
                           icon: const Icon(Icons.search),
-                          tooltip: '搜尋 GitHub',
+                          tooltip: 'Search GitHub',
                           onPressed: () => _submit(_search.text),
                         )
                       : const Icon(Icons.search),
@@ -297,7 +297,9 @@ class _ChoiceDialogState extends State<_ChoiceDialog> {
     final all = widget.allLabel;
     if (all == null && options.isEmpty) {
       return Center(
-        child: Text(error == null ? '沒有符合條件的選項。' : _errorMessage(error)),
+        child: Text(
+          error == null ? 'No matching options.' : _errorMessage(error),
+        ),
       );
     }
     return ListView(
@@ -323,4 +325,4 @@ class _ChoiceDialogState extends State<_ChoiceDialog> {
 }
 
 String _errorMessage(Object error) =>
-    error is GitHubFailure ? error.message : '無法讀取 GitHub 資料。';
+    error is GitHubFailure ? error.message : 'Unable to load GitHub data.';

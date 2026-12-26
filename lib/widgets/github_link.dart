@@ -9,8 +9,8 @@ Future<void> openGitHubLink(
 ) async {
   final opened = await github.openInBrowser(url);
   if (!opened && context.mounted) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('無法在瀏覽器開啟 GitHub。')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Unable to open GitHub in the browser.')),
+    );
   }
 }
