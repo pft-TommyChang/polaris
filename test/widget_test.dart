@@ -11,15 +11,17 @@ import 'package:polaris/widgets/refresh_control.dart';
 import 'package:polaris/widgets/status_style.dart';
 
 void main() {
-  testWidgets('shows the next refresh in a circular progress control', (
+  testWidgets('shows the last update time beside the auto-refresh ring', (
     tester,
   ) async {
     final due = DateTime.now().add(const Duration(minutes: 5));
+    final updated = due.subtract(const Duration(minutes: 13));
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: RefreshControl(
             nextAutoRefresh: due,
+            lastRefresh: updated,
             refreshing: false,
             onRefresh: () {},
           ),
@@ -33,9 +35,10 @@ void main() {
       tester.widget<CircularProgressIndicator>(ring).value,
       closeTo(0.5, 0.01),
     );
-    final time = MaterialLocalizations.of(
-      tester.element(ring),
-    ).formatTimeOfDay(TimeOfDay.fromDateTime(due), alwaysUse24HourFormat: true);
+    final time = MaterialLocalizations.of(tester.element(ring)).formatTimeOfDay(
+      TimeOfDay.fromDateTime(updated),
+      alwaysUse24HourFormat: true,
+    );
     final nextTime = tester.getRect(find.text(time));
     final ringRect = tester.getRect(ring);
     expect(nextTime.right, lessThan(ringRect.left));
@@ -101,15 +104,16 @@ void main() {
           _issue(44, 'Unassigned open issue'),
         ]),
       );
+      final store = _MemoryStore();
       await tester.pumpWidget(
-        PolarisApp(monitor: monitor, github: github, store: _MemoryStore()),
+        PolarisApp(monitor: monitor, github: github, store: store),
       );
       await tester.pumpAndSettle();
 
       expect(find.text('All: 3'), findsNothing);
       expect(find.text('YouCamPerfect'), findsOneWidget);
       expect(find.text(defaultRepository), findsNothing);
-      expect(find.text('Review'), findsOneWidget);
+      expect(find.text('Review: 1'), findsOneWidget);
       expect(find.text('In review'), findsNothing);
       expect(find.text('GitHub Issue Monitor'), findsNothing);
       for (final label in [
@@ -124,21 +128,47 @@ void main() {
       expect(find.text('AfraTsai'), findsOneWidget);
       expect(find.text('CarlWang'), findsOneWidget);
 
-      final reviewToggle = find.byKey(
-        const ValueKey('status-toggle-In review'),
-      );
-      final noStatusToggle = find.byKey(const ValueKey('status-toggle-'));
-      final todoToggle = find.byKey(const ValueKey('status-toggle-Todo'));
+      final filter = find.byKey(const ValueKey('status-filter'));
       expect(
-        tester.getSize(find.byType(RefreshControl)).height,
-        lessThanOrEqualTo(tester.getSize(todoToggle).height),
+        find.descendant(of: filter, matching: find.text('All statuses')),
+        findsOneWidget,
       );
-      expect(
-        find.descendant(of: reviewToggle, matching: find.byType(Icon)),
-        findsNothing,
+      Finder item(String status) => find.byWidgetPredicate(
+        (widget) =>
+            widget is CheckboxMenuButton &&
+            widget.key == ValueKey('status-toggle-$status'),
       );
+      Future<void> closeMenu() async {
+        await tester.tap(filter);
+        await tester.pumpAndSettle();
+        expect(item('Todo'), findsNothing);
+      }
+
+      Future<void> toggle(List<String> statuses) async {
+        await tester.tap(filter);
+        await tester.pumpAndSettle();
+        for (final status in statuses) {
+          // The menu stays open so several statuses can be toggled.
+          await tester.tap(item(status));
+          await tester.pumpAndSettle();
+          expect(item(status), findsOneWidget);
+        }
+        await closeMenu();
+      }
+
+      Future<Map<String, bool>> checked() async {
+        await tester.tap(filter);
+        await tester.pumpAndSettle();
+        final values = {
+          for (final status in ['Todo', 'In review', ''])
+            status: tester.widget<CheckboxMenuButton>(item(status)).value!,
+        };
+        await closeMenu();
+        return values;
+      }
+
       final reviewLink = find.ancestor(
-        of: find.text('Review 1'),
+        of: find.text('Review: 1'),
         matching: find.byType(InkWell),
       );
       expect(
@@ -146,23 +176,27 @@ void main() {
           of: reviewLink,
           matching: find.byIcon(Icons.north_east),
         ),
+        findsNothing,
+      );
+      await toggle(['In review']);
+      expect(await checked(), {'Todo': true, 'In review': false, '': true});
+      expect(store.hiddenStatuses, {'In review'});
+      expect(
+        find.descendant(of: filter, matching: find.text('Todo, No status')),
         findsOneWidget,
       );
-      await tester.tap(reviewToggle);
-      await tester.pumpAndSettle();
-      expect(tester.widget<StatusPill>(reviewToggle).enabled, isFalse);
-      expect(tester.widget<StatusPill>(todoToggle).enabled, isTrue);
       expect(find.text('CarlWang'), findsNothing);
-      expect(find.text('New 1'), findsOneWidget);
+      expect(find.text('New: 1'), findsOneWidget);
       expect(
         find.byKey(const ValueKey(IssueWatch(defaultRepository, ''))),
         findsNothing,
       );
 
       for (final entry in {
-        'Todo 1': 'status:"Todo"',
-        'Review 1': 'status:"In review"',
-        'No status 1': 'no:status',
+        'Todo: 1': 'status:"Todo"',
+        'Review: 1': 'status:"In review"',
+        'No status: 1': 'no:status',
+        'S3: 2': '-status:"In review" -label:S1 -label:S2',
       }.entries) {
         await tester.tap(find.text(entry.key));
         await tester.pumpAndSettle();
@@ -176,16 +210,12 @@ void main() {
           'is:issue is:open ${entry.value}',
         );
       }
-      expect(tester.widget<StatusPill>(reviewToggle).enabled, isFalse);
-      expect(tester.widget<StatusPill>(noStatusToggle).enabled, isTrue);
-      expect(tester.widget<StatusPill>(todoToggle).enabled, isTrue);
-      expect(find.text('New 1'), findsOneWidget);
+      expect(await checked(), {'Todo': true, 'In review': false, '': true});
+      expect(find.text('New: 1'), findsOneWidget);
 
-      await tester.tap(noStatusToggle);
-      await tester.pumpAndSettle();
-      expect(tester.widget<StatusPill>(noStatusToggle).enabled, isFalse);
-      expect(tester.widget<StatusPill>(reviewToggle).enabled, isFalse);
-      expect(find.text('New 1'), findsNothing);
+      await toggle(['']);
+      expect(await checked(), {'Todo': true, 'In review': false, '': false});
+      expect(find.text('New: 1'), findsNothing);
 
       const member = IssueWatch(defaultRepository, 'pft-AfraTsai');
       final bar = tester.getRect(find.byKey(const ValueKey(member)));
@@ -196,24 +226,109 @@ void main() {
         github.openedUrls.last.queryParameters['q'],
         'is:issue is:open assignee:pft-AfraTsai -status:"In review" has:status',
       );
-      expect(github.openedUrls, hasLength(4));
+      expect(github.openedUrls, hasLength(5));
       expect(find.text('Search on GitHub'), findsNothing);
       expect(find.text('AfraTsai'), findsOneWidget);
 
-      await tester.tap(todoToggle);
-      await tester.pumpAndSettle();
+      await toggle(['Todo']);
       expect(find.text('All statuses hidden'), findsOneWidget);
+      expect(
+        find.descendant(of: filter, matching: find.text('No statuses')),
+        findsOneWidget,
+      );
 
-      for (final toggle in [todoToggle, reviewToggle, noStatusToggle]) {
-        await tester.tap(toggle);
-        await tester.pumpAndSettle();
-      }
+      await toggle(['Todo', 'In review', '']);
       expect(find.text('CarlWang'), findsOneWidget);
-      expect(tester.widget<StatusPill>(reviewToggle).enabled, isTrue);
-      expect(tester.widget<StatusPill>(noStatusToggle).enabled, isTrue);
-      expect(tester.widget<StatusPill>(todoToggle).enabled, isTrue);
+      expect(await checked(), {'Todo': true, 'In review': true, '': true});
     },
   );
+
+  testWidgets(
+    'card header opens GitHub and the footer lists every repo in-app',
+    (tester) async {
+      final github = _GitHubFixture();
+      final monitor = IssueMonitor(
+        watches: const [
+          IssueWatch('example/first'),
+          IssueWatch('example/second'),
+        ],
+        openIssues: (repository) async => IssueSnapshot([
+          _issue(
+            repository.endsWith('first') ? 1 : 2,
+            'Issue in $repository',
+            assignees: ['someone'],
+            status: 'Todo',
+          ),
+        ]),
+      );
+      await tester.pumpWidget(
+        PolarisApp(monitor: monitor, github: github, store: _MemoryStore()),
+      );
+      await tester.pumpAndSettle();
+
+      // The count opens GitHub; the name opens the repo's in-app list.
+      await tester.tap(
+        find.descendant(
+          of: find.byTooltip('Open on GitHub').first,
+          matching: find.text('1'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(github.openedUrls.single.path, '/example/first/issues');
+      expect(find.text('Open Issues'), findsNothing);
+
+      await tester.tap(find.text('first'));
+      await tester.pumpAndSettle();
+      expect(find.text('Open Issues'), findsOneWidget);
+      expect(find.text('#1  Issue in example/first'), findsOneWidget);
+      expect(find.text('#2  Issue in example/second'), findsNothing);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('View all open issues'));
+      await tester.pumpAndSettle();
+      expect(find.text('Open Issues'), findsOneWidget);
+      expect(find.text('2 issues'), findsOneWidget);
+      expect(find.text('2 repos'), findsOneWidget);
+      expect(find.text('#1  Issue in example/first'), findsOneWidget);
+      expect(find.text('#2  Issue in example/second'), findsOneWidget);
+
+      await tester.tap(find.text('Search on GitHub'));
+      await tester.pumpAndSettle();
+      expect(github.openedUrls.last.path, '/issues');
+      expect(
+        github.openedUrls.last.queryParameters['q'],
+        'is:issue is:open repo:example/first repo:example/second',
+      );
+    },
+  );
+
+  testWidgets('restores the saved status filter on launch', (tester) async {
+    final monitor = IssueMonitor(
+      watches: [const IssueWatch(defaultRepository)],
+      openIssues: (_) async => IssueSnapshot([
+        _issue(42, 'Todo', assignees: ['pft-AfraTsai'], status: 'Todo'),
+        _issue(43, 'Review', assignees: ['pft-CarlWang'], status: 'In review'),
+      ]),
+    );
+    await tester.pumpWidget(
+      PolarisApp(
+        monitor: monitor,
+        github: _GitHubFixture(),
+        store: _MemoryStore(),
+        hiddenStatuses: const {'In review'},
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final filter = find.byKey(const ValueKey('status-filter'));
+    expect(
+      find.descendant(of: filter, matching: find.text('Todo')),
+      findsOneWidget,
+    );
+    expect(find.text('AfraTsai'), findsOneWidget);
+    expect(find.text('CarlWang'), findsNothing);
+  });
 
   testWidgets(
     'stacks issue statuses proportionally and highlights only the bar on hover',
@@ -226,12 +341,14 @@ void main() {
             41,
             'First todo',
             status: 'Todo',
+            labels: ['S1'],
             assignees: [member.assignee!],
           ),
           _issue(
             42,
             'Second todo',
             status: 'Todo',
+            labels: ['bug', 's1'],
             assignees: [member.assignee!],
           ),
           _issue(
@@ -254,7 +371,7 @@ void main() {
       final bar = find.byKey(const ValueKey(member));
       Finder segment(String status, {bool hovered = false}) {
         final context = tester.element(bar);
-        final baseColor = status.colorFor(context);
+        final baseColor = status.severityColor(context);
         final dark = Theme.of(context).brightness == Brightness.dark;
         final color = hovered
             ? Color.lerp(baseColor, dark ? Colors.white : Colors.black, 0.18)
@@ -267,8 +384,9 @@ void main() {
         );
       }
 
-      final todo = tester.getRect(segment('Todo'));
-      final review = tester.getRect(segment('In review'));
+      // S1 (red) stacks at the bottom, unlabeled issues count as S3 (green).
+      final todo = tester.getRect(segment('S1'));
+      final review = tester.getRect(segment('S3'));
       expect(todo.height, closeTo(review.height * 2, 0.01));
       expect(todo.top, closeTo(review.bottom, 0.01));
 
@@ -278,14 +396,14 @@ void main() {
       await mouse.addPointer(location: Offset.zero);
       await mouse.moveTo(todo.center);
       await tester.pump();
-      expect(segment('Todo', hovered: true), findsOneWidget);
-      expect(segment('In review', hovered: true), findsOneWidget);
+      expect(segment('S1', hovered: true), findsOneWidget);
+      expect(segment('S3', hovered: true), findsOneWidget);
       expect(find.textContaining('AfraTsai · 3 '), findsNothing);
       expect(
         find.descendant(of: bar, matching: find.text('AfraTsai')),
         findsOneWidget,
       );
-      final tooltip = find.text('Todo: 2 · Review: 1');
+      final tooltip = find.text('S1: 2 · S3: 1\nTodo: 2 · Review: 1');
       final initial = tester.getRect(tooltip);
       expect(initial.left, greaterThan(todo.center.dx));
       expect(initial.bottom, lessThan(todo.center.dy));
@@ -307,7 +425,10 @@ void main() {
       expect(segment('Todo'), findsOneWidget);
       expect(tooltip, findsNothing);
 
-      expect(find.text('All statuses'), findsNothing);
+      expect(
+        find.descendant(of: bar, matching: find.text('All statuses')),
+        findsNothing,
+      );
       expect(
         find.descendant(of: bar, matching: find.text('3')),
         findsOneWidget,
@@ -378,7 +499,6 @@ void main() {
     expect(fullName, findsNothing);
     final givenName = find.descendant(of: bar, matching: find.text('Carolyn'));
     expect(givenName, findsOneWidget);
-    expect(tester.widget<Text>(givenName).overflow, TextOverflow.ellipsis);
     expect(total, findsOneWidget);
   });
 
@@ -420,7 +540,7 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
 
-    expect(find.text('New 1'), findsOneWidget);
+    expect(find.text('New: 1'), findsOneWidget);
     await tap(find.byTooltip('View all open issues'));
     expect(find.text('Open Issues'), findsOneWidget);
     expect(find.text('#44  Unassigned open issue'), findsOneWidget);
@@ -502,6 +622,13 @@ class _MemoryStore extends WatchStore {
   Future<void> save(List<IssueWatch> watches) async {
     this.watches = List.of(watches);
   }
+
+  Set<String> hiddenStatuses = {};
+
+  @override
+  Future<void> saveHiddenStatuses(Set<String> hidden) async {
+    hiddenStatuses = {...hidden};
+  }
 }
 
 class _GitHubFixture extends GitHubIssues {
@@ -538,11 +665,14 @@ GitHubIssue _issue(
   String title, {
   List<String> assignees = const [],
   String? status,
+  List<String> labels = const [],
 }) => GitHubIssue.fromJson({
   'number': number,
   'title': title,
   'updated_at': '2026-12-23T09:41:53Z',
-  'labels': [],
+  'labels': [
+    for (final name in labels) {'name': name},
+  ],
   'assignees': [
     for (final login in assignees) {'login': login},
   ],

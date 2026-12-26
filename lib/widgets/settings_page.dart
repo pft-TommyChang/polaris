@@ -76,16 +76,16 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Watch Settings'),
-        actions: [
-          TextButton.icon(
+      appBar: AppBar(title: const Text('Watch Settings')),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: FilledButton.icon(
             onPressed: _saving ? null : _edit,
             icon: const Icon(Icons.add),
             label: const Text('Add Watch'),
           ),
-          const SizedBox(width: 12),
-        ],
+        ),
       ),
       body: ListenableBuilder(
         listenable: widget.monitor,

@@ -16,11 +16,13 @@ Future<void> main() async {
     ),
   );
   final watches = await store.load();
+  final hiddenStatuses = await store.loadHiddenStatuses();
 
   runApp(
     PolarisApp(
       github: github,
       store: store,
+      hiddenStatuses: hiddenStatuses,
       monitor: IssueMonitor(openIssues: github.openIssues, watches: watches),
     ),
   );
@@ -32,11 +34,13 @@ class PolarisApp extends StatefulWidget {
     required this.github,
     required this.store,
     required this.monitor,
+    this.hiddenStatuses = const {},
   });
 
   final GitHubIssues github;
   final WatchStore store;
   final IssueMonitor monitor;
+  final Set<String> hiddenStatuses;
 
   @override
   State<PolarisApp> createState() => _PolarisAppState();
@@ -72,7 +76,7 @@ class _PolarisAppState extends State<PolarisApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Polaris',
+      title: 'Polaris — GitHub Issue Monitor',
       debugShowCheckedModeBanner: false,
       theme: _theme(Brightness.light),
       darkTheme: _theme(Brightness.dark),
@@ -80,6 +84,7 @@ class _PolarisAppState extends State<PolarisApp> {
         monitor: widget.monitor,
         github: widget.github,
         store: widget.store,
+        hiddenStatuses: widget.hiddenStatuses,
       ),
     );
   }

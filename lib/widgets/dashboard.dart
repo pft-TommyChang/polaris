@@ -17,24 +17,28 @@ class Dashboard extends StatefulWidget {
     required this.monitor,
     required this.github,
     required this.store,
+    this.hiddenStatuses = const {},
   });
 
   final IssueMonitor monitor;
   final GitHubIssues github;
   final WatchStore store;
+  final Set<String> hiddenStatuses;
 
   @override
   State<Dashboard> createState() => _DashboardState();
 }
 
 class _DashboardState extends State<Dashboard> {
-  final _hiddenStatuses = <String>{};
+  late final _hiddenStatuses = {...widget.hiddenStatuses};
   final _collapsed = <String>{};
 
   void _toggleStatus(String status) {
     setState(() {
       if (!_hiddenStatuses.remove(status)) _hiddenStatuses.add(status);
     });
+    // Best effort: a failed write only loses the filter for the next launch.
+    widget.store.saveHiddenStatuses({..._hiddenStatuses}).ignore();
   }
 
   Future<void> _moveRepository(int oldIndex, int newIndex) async {
@@ -67,7 +71,10 @@ class _DashboardState extends State<Dashboard> {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
     final toolbar = dark ? const Color(0xff191919) : const Color(0xfff7f9fc);
-    final footer = dark ? const Color(0xff212121) : const Color(0xfff7f9fc);
+    // Sirius bottom bar colors.
+    final footer = dark ? Colors.grey.shade900 : const Color(0xfff7f9fc);
+    final onFooter = dark ? Colors.white : const Color(0xff132033);
+    final footerSecondary = dark ? Colors.white70 : const Color(0xff56657a);
 
     return CallbackShortcuts(
       bindings: {
@@ -123,32 +130,21 @@ class _DashboardState extends State<Dashboard> {
                       ),
                       child: Row(
                         children: [
-                          Expanded(
-                            child: Material(
-                              type: MaterialType.transparency,
-                              clipBehavior: Clip.hardEdge,
-                              child: SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                child: Row(
-                                  children: [
-                                    for (final status in statuses)
-                                      StatusPill.toggle(
-                                        key: ValueKey('status-toggle-$status'),
-                                        status: status,
-                                        count: monitor.countFor(status),
-                                        enabled: !hiddenStatuses.contains(
-                                          status,
-                                        ),
-                                        onTap: () => _toggleStatus(status),
-                                      ),
-                                  ],
-                                ),
+                          Flexible(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: StatusFilterMenu(
+                                statuses: statuses,
+                                hidden: hiddenStatuses,
+                                countFor: monitor.countFor,
+                                onToggle: _toggleStatus,
                               ),
                             ),
                           ),
                           const SizedBox(width: 6),
                           RefreshControl(
                             nextAutoRefresh: monitor.nextAutoRefresh,
+                            lastRefresh: monitor.lastCompleteRefresh,
                             refreshing: monitor.refreshing,
                             onRefresh: monitor.refresh,
                           ),
@@ -251,45 +247,83 @@ class _DashboardState extends State<Dashboard> {
                   ),
                   Material(
                     color: footer,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 15,
-                        vertical: 8,
-                      ),
+                    // Same metrics as Sirius' StatusBar / StatusInfoBar.
+                    child: Container(
+                      height: 45,
+                      padding: const EdgeInsets.symmetric(horizontal: 15),
                       child: Row(
                         children: [
                           Expanded(
                             child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  [
-                                    plural(repositories.length, 'repo'),
-                                    if (total != null)
-                                      plural(total, 'open issue'),
-                                  ].join(' · '),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
+                                Tooltip(
+                                  message: 'View all open issues',
+                                  child: InkWell(
+                                    onTap: repoList.isEmpty
+                                        ? null
+                                        : () =>
+                                              Navigator.of(context).push<void>(
+                                                MaterialPageRoute<void>(
+                                                  builder: (_) =>
+                                                      IssueListPage.all(
+                                                        monitor: monitor,
+                                                        github: widget.github,
+                                                        watches: [
+                                                          for (final repo
+                                                              in repoList)
+                                                            repo.watch,
+                                                        ],
+                                                        hiddenStatuses:
+                                                            hiddenStatuses,
+                                                      ),
+                                                ),
+                                              ),
+                                    child: Text(
+                                      [
+                                        plural(repositories.length, 'repo'),
+                                        if (total != null)
+                                          plural(total, 'open issue'),
+                                      ].join(' · '),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: onFooter,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
                                   ),
                                 ),
+                                const SizedBox(height: 2),
                                 Text(
                                   refreshInfo,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.labelMedium?.copyWith(
-                                    color: theme.colorScheme.onSurfaceVariant,
+                                  style: TextStyle(
+                                    color: footerSecondary,
+                                    fontSize: 10,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          IconButton(
-                            tooltip: 'Watch settings',
-                            onPressed: _openSettings,
-                            icon: const Icon(Icons.settings_outlined),
+                          const SizedBox(width: 12),
+                          Tooltip(
+                            message: 'Watch settings',
+                            child: InkResponse(
+                              onTap: _openSettings,
+                              radius: 18,
+                              child: Padding(
+                                padding: const EdgeInsets.all(2),
+                                child: Icon(
+                                  Icons.settings,
+                                  size: 22,
+                                  color: onFooter,
+                                ),
+                              ),
+                            ),
                           ),
                         ],
                       ),

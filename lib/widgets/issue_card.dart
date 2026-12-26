@@ -48,11 +48,29 @@ class IssueCard extends StatelessWidget {
     }
     final hiddenInRepo = hiddenStatuses.intersection(counts.keys.toSet());
     final allHidden = counts.isNotEmpty && hiddenInRepo.length == counts.length;
-    final newCount =
-        (repo.snapshot?.withoutStatuses(hiddenInRepo).issues ??
-                const <GitHubIssue>[])
-            .where((issue) => issue.assignees.isEmpty)
-            .length;
+    final visibleIssues =
+        repo.snapshot?.withoutStatuses(hiddenInRepo).issues ??
+        const <GitHubIssue>[];
+    final newCount = visibleIssues
+        .where((issue) => issue.assignees.isEmpty)
+        .length;
+    final severityCounts = <String, int>{};
+    for (final issue in visibleIssues) {
+      severityCounts.update(
+        issue.severity,
+        (count) => count + 1,
+        ifAbsent: () => 1,
+      );
+    }
+    Uri severityUrl(String severity) {
+      final url = IssueWatch(repository).urlWithoutStatuses(hiddenInRepo);
+      return url.replace(
+        queryParameters: {
+          'q': '${url.queryParameters['q']} ${severity.severityQuery}',
+        },
+      );
+    }
+
     final dark = theme.brightness == Brightness.dark;
     final cardBackground = dark ? const Color(0xff212121) : Colors.white;
     final headerBackground = dark ? Colors.black54 : const Color(0xffdce7f3);
@@ -121,39 +139,47 @@ class IssueCard extends StatelessWidget {
                       )
                     else
                       const SizedBox(width: 12),
+                    // Name opens this repo's issue list in-app; the count
+                    // opens the same issues on GitHub.
                     Expanded(
                       child: InkWell(
-                        onTap: () => onOpenGroup(repo.watch, const {}),
+                        onTap: () => onOpenGroup(repo.watch, hiddenInRepo),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Tooltip(
+                            message: 'View $repository issues',
+                            child: Text(
+                              repo.watch.repoName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Tooltip(
+                      message: 'Open on GitHub',
+                      child: InkWell(
+                        onTap: () => onOpenGitHub(
+                          repo.watch.urlWithoutStatuses(hiddenInRepo),
+                        ),
                         child: Padding(
-                          padding: const EdgeInsets.only(right: 18),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Tooltip(
-                                  message: repository,
-                                  child: Text(
-                                    repo.watch.repoName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
+                          padding: const EdgeInsets.fromLTRB(12, 0, 18, 0),
+                          child: SizedBox(
+                            height: _bannerHeight,
+                            child: Center(
+                              child: Text(
+                                repo.count?.toString() ?? '—',
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
-                              const SizedBox(width: 12),
-                              Tooltip(
-                                message: 'View all open issues',
-                                child: Text(
-                                  repo.count?.toString() ?? '—',
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
                         ),
                       ),
@@ -181,49 +207,30 @@ class IssueCard extends StatelessWidget {
                                   : 'No matching open issues',
                             ),
                           )
-                        : LayoutBuilder(
-                            builder: (context, constraints) =>
-                                SingleChildScrollView(
-                                  scrollDirection: Axis.horizontal,
-                                  child: SizedBox(
-                                    width: math.max(
-                                      constraints.maxWidth,
-                                      visible.length * 46.0,
-                                    ),
-                                    height: constraints.maxHeight,
-                                    child: Row(
-                                      children: [
-                                        for (final group in visible)
-                                          Expanded(
-                                            child: _MemberBar(
-                                              key: ValueKey(group.watch),
-                                              group: group,
-                                              maxCount: maxCount,
-                                              statusOrder: counts.keys,
-                                              onTap: () {
-                                                final watch = group.watch;
-                                                if (watch
-                                                        .assignee
-                                                        ?.isNotEmpty ==
-                                                    true) {
-                                                  onOpenGitHub(
-                                                    watch.urlWithoutStatuses(
-                                                      hiddenInRepo,
-                                                    ),
-                                                  );
-                                                } else {
-                                                  onOpenGroup(
-                                                    watch,
-                                                    hiddenInRepo,
-                                                  );
-                                                }
-                                              },
-                                            ),
+                        : Row(
+                            children: [
+                              for (final group in visible)
+                                Expanded(
+                                  child: _MemberBar(
+                                    key: ValueKey(group.watch),
+                                    group: group,
+                                    maxCount: maxCount,
+                                    statusOrder: counts.keys,
+                                    onTap: () {
+                                      final watch = group.watch;
+                                      if (watch.assignee?.isNotEmpty == true) {
+                                        onOpenGitHub(
+                                          watch.urlWithoutStatuses(
+                                            hiddenInRepo,
                                           ),
-                                      ],
-                                    ),
+                                        );
+                                      } else {
+                                        onOpenGroup(watch, hiddenInRepo);
+                                      }
+                                    },
                                   ),
                                 ),
+                            ],
                           ),
                   ),
                 ),
@@ -237,35 +244,54 @@ class IssueCard extends StatelessWidget {
                   child: Row(
                     children: [
                       Expanded(
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: [
-                              if (newCount > 0)
-                                _Tag(
-                                  label: 'New $newCount',
-                                  color: dark
-                                      ? Colors.pink.shade900
-                                      : const Color(0xffa22a6d),
-                                  tooltip: 'View unassigned issues',
-                                  onTap: () => onOpenGroup(
-                                    IssueWatch(repository, ''),
-                                    hiddenInRepo,
+                        child: // Ink tags paint on the nearest Material; give them one that clips.
+                        Material(
+                          type: MaterialType.transparency,
+                          clipBehavior: Clip.hardEdge,
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                if (newCount > 0)
+                                  _Tag(
+                                    label: 'New: $newCount',
+                                    color: dark
+                                        ? Colors.pink.shade900
+                                        : const Color(0xffa22a6d),
+                                    tooltip: 'View unassigned issues',
+                                    onTap: () => onOpenGroup(
+                                      IssueWatch(repository, ''),
+                                      hiddenInRepo,
+                                    ),
                                   ),
-                                ),
-                              for (final entry in counts.entries)
-                                _Tag(
-                                  label:
-                                      '${entry.key.statusLabel} ${entry.value}',
-                                  color: entry.key.colorFor(context),
-                                  tooltip:
-                                      'Open ${entry.key.statusLabel} on GitHub',
-                                  external: true,
-                                  onTap: () => onOpenGitHub(
-                                    IssueWatch(repository, null, entry.key).url,
+                                for (final severity in severities)
+                                  if (severityCounts[severity]
+                                      case final count?)
+                                    _Tag(
+                                      label: '$severity: $count',
+                                      color: severity.severityTagColor(context),
+                                      tooltip:
+                                          'Open $severity issues on GitHub',
+                                      onTap: () =>
+                                          onOpenGitHub(severityUrl(severity)),
+                                    ),
+                                for (final entry in counts.entries)
+                                  _Tag(
+                                    label:
+                                        '${entry.key.statusLabel}: ${entry.value}',
+                                    color: entry.key.colorFor(context),
+                                    tooltip:
+                                        'Open ${entry.key.statusLabel} on GitHub',
+                                    onTap: () => onOpenGitHub(
+                                      IssueWatch(
+                                        repository,
+                                        null,
+                                        entry.key,
+                                      ).url,
+                                    ),
                                   ),
-                                ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -350,14 +376,19 @@ class _MemberBarState extends State<_MemberBar> {
   static final _nameWithSurname = RegExp(r'^(.*[a-z])[A-Z][a-z]+$');
   bool _hovered = false;
 
-  String _nameThatFits(BuildContext context, double width, TextStyle style) {
+  String _nameThatFits(
+    BuildContext context,
+    double width,
+    TextStyle style,
+    String countLabel,
+  ) {
     final name = widget.group.watch.name;
     final givenName = _nameWithSurname.firstMatch(name)?.group(1);
     if (givenName == null) return name;
 
     final painter = TextPainter(
       text: TextSpan(
-        text: name,
+        text: '$name  $countLabel',
         style: DefaultTextStyle.of(context).style.merge(style),
       ),
       textDirection: Directionality.of(context),
@@ -375,22 +406,35 @@ class _MemberBarState extends State<_MemberBar> {
     final group = widget.group;
     final count = group.count;
     final counts = <String, int>{};
+    final severityCounts = <String, int>{};
     for (final issue in group.snapshot?.issues ?? const <GitHubIssue>[]) {
       counts.update(
         issue.status ?? '',
         (count) => count + 1,
         ifAbsent: () => 1,
       );
+      severityCounts.update(
+        issue.severity,
+        (count) => count + 1,
+        ifAbsent: () => 1,
+      );
     }
     final segments = [
-      for (final status in widget.statusOrder)
-        if (counts[status] case final count?) (status: status, count: count),
+      for (final severity in severities)
+        if (severityCounts[severity] case final count?)
+          (severity: severity, count: count),
     ];
     final tooltip = [
-      if (segments.isNotEmpty)
+      if (segments.isNotEmpty) ...[
         segments
-            .map((segment) => '${segment.status.statusLabel}: ${segment.count}')
+            .map((segment) => '${segment.severity}: ${segment.count}')
             .join(' · '),
+        [
+          for (final status in widget.statusOrder)
+            if (counts[status] case final count?)
+              '${status.statusLabel}: $count',
+        ].join(' · '),
+      ],
       if (group.error != null)
         count == null ? 'Failed to load' : 'Last results'
       else if (count == null)
@@ -435,7 +479,9 @@ class _MemberBarState extends State<_MemberBar> {
                                   child: ColoredBox(
                                     color:
                                         Color.lerp(
-                                          segment.status.colorFor(context),
+                                          segment.severity.severityColor(
+                                            context,
+                                          ),
                                           dark ? Colors.white : Colors.black,
                                           _hovered ? 0.18 : 0,
                                         )!.withValues(
@@ -459,31 +505,43 @@ class _MemberBarState extends State<_MemberBar> {
             const SizedBox(height: 4),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 2),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: LayoutBuilder(
-                      builder: (context, constraints) => Text(
-                        _nameThatFits(
-                          context,
-                          constraints.maxWidth,
-                          labelStyle,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: labelStyle,
+              // Like Sirius: shrink the label to fit instead of truncating it.
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final countLabel = count?.toString() ?? '—';
+                  // Fixed height keeps every bar's baseline aligned.
+                  return SizedBox(
+                    height: 16,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _nameThatFits(
+                              context,
+                              constraints.maxWidth,
+                              labelStyle,
+                              countLabel,
+                            ),
+                            maxLines: 1,
+                            style: labelStyle,
+                          ),
+                          const SizedBox(width: 3),
+                          Text(countLabel, style: labelStyle),
+                          if (group.error != null)
+                            const Padding(
+                              padding: EdgeInsets.only(left: 2),
+                              child: Icon(
+                                Icons.warning_amber_rounded,
+                                size: 12,
+                              ),
+                            ),
+                        ],
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 3),
-                  Text(count?.toString() ?? '—', style: labelStyle),
-                  if (group.error != null)
-                    const Padding(
-                      padding: EdgeInsets.only(left: 2),
-                      child: Icon(Icons.warning_amber_rounded, size: 12),
-                    ),
-                ],
+                  );
+                },
               ),
             ),
           ],
@@ -499,14 +557,12 @@ class _Tag extends StatelessWidget {
     required this.color,
     required this.tooltip,
     required this.onTap,
-    this.external = false,
   });
 
   final String label;
   final Color color;
   final String tooltip;
   final VoidCallback onTap;
-  final bool external;
 
   @override
   Widget build(BuildContext context) {
@@ -537,10 +593,6 @@ class _Tag extends StatelessWidget {
                       fontSize: 10,
                     ),
                   ),
-                  if (external) ...[
-                    const SizedBox(width: 3),
-                    const Icon(Icons.north_east, color: Colors.white, size: 9),
-                  ],
                 ],
               ),
             ),

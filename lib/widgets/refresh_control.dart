@@ -8,11 +8,15 @@ class RefreshControl extends StatefulWidget {
   const RefreshControl({
     super.key,
     required this.nextAutoRefresh,
+    required this.lastRefresh,
     required this.refreshing,
     required this.onRefresh,
   });
 
   final DateTime? nextAutoRefresh;
+
+  /// Shown next to the ring: when the issues were last fully updated.
+  final DateTime? lastRefresh;
   final bool refreshing;
   final VoidCallback onRefresh;
 
@@ -46,23 +50,25 @@ class _RefreshControlState extends State<RefreshControl> {
     final fraction =
         (1 - remaining.inMilliseconds / IssueMonitor.interval.inMilliseconds)
             .clamp(0.0, 1.0);
-    final time = due == null
+    String format(DateTime? time) => time == null
         ? '—'
         : MaterialLocalizations.of(context).formatTimeOfDay(
-            TimeOfDay.fromDateTime(due),
+            TimeOfDay.fromDateTime(time),
             alwaysUse24HourFormat: true,
           );
-    final nextLabel = 'Next auto-refresh $time';
+    final time = format(widget.lastRefresh);
+    final updatedLabel = 'Last updated $time';
 
     return Tooltip(
       message:
-          '$nextLabel · Every ${IssueMonitor.interval.inMinutes} min\nRefresh now (⌘R)',
+          '$updatedLabel · Next auto-refresh ${format(due)}'
+          ' · Every ${IssueMonitor.interval.inMinutes} min\nRefresh now (⌘R)',
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
             time,
-            semanticsLabel: nextLabel,
+            semanticsLabel: updatedLabel,
             style: theme.textTheme.labelSmall,
           ),
           const SizedBox(width: 6),

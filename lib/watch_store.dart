@@ -32,15 +32,35 @@ class WatchStore {
   }
 
   Future<void> save(List<IssueWatch> watches) async {
-    await file.parent.create(recursive: true);
-    final temporary = File('${file.path}.$pid.tmp');
+    await _write(file, watches);
+    loadWarning = null;
+  }
+
+  File get _viewFile => File('${file.parent.path}/view.json');
+
+  /// Statuses the user hid in the toolbar filter; empty if never saved.
+  Future<Set<String>> loadHiddenStatuses() async {
+    try {
+      if (!await _viewFile.exists()) return {};
+      final json = jsonDecode(await _viewFile.readAsString()) as Map;
+      return {for (final status in json['hiddenStatuses'] as List) '$status'};
+    } on Object {
+      return {};
+    }
+  }
+
+  Future<void> saveHiddenStatuses(Set<String> hidden) =>
+      _write(_viewFile, {'hiddenStatuses': hidden.toList()..sort()});
+
+  Future<void> _write(File target, Object json) async {
+    await target.parent.create(recursive: true);
+    final temporary = File('${target.path}.$pid.tmp');
     try {
       await temporary.writeAsString(
-        const JsonEncoder.withIndent('  ').convert(watches),
+        const JsonEncoder.withIndent('  ').convert(json),
         flush: true,
       );
-      await temporary.rename(file.path);
-      loadWarning = null;
+      await temporary.rename(target.path);
     } finally {
       if (await temporary.exists()) await temporary.delete();
     }

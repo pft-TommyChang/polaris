@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import '../github_issues.dart';
@@ -6,28 +8,76 @@ import 'github_link.dart';
 import 'status_style.dart';
 
 class IssueListPage extends StatelessWidget {
-  const IssueListPage({
+  IssueListPage({
     super.key,
     required this.monitor,
     required this.github,
-    required this.watch,
+    required IssueWatch watch,
+    this.hiddenStatuses = const {},
+  }) : watches = [watch];
+
+  /// Every open issue across [watches], grouped under a header per repo.
+  const IssueListPage.all({
+    super.key,
+    required this.monitor,
+    required this.github,
+    required this.watches,
     this.hiddenStatuses = const {},
   });
 
   final IssueMonitor monitor;
   final GitHubIssues github;
-  final IssueWatch watch;
+  final List<IssueWatch> watches;
   final Set<String> hiddenStatuses;
+
+  /// GitHub search for the page; spans every repo when there are several.
+  Uri get _searchUrl {
+    if (watches.length == 1) {
+      return watches.single.urlWithoutStatuses(hiddenStatuses);
+    }
+    return Uri.https('github.com', '/issues', {
+      'q': [
+        'is:issue is:open',
+        for (final watch in watches) 'repo:${watch.repository}',
+        for (final hidden in hiddenStatuses)
+          hidden.isEmpty ? 'has:status' : '-status:${jsonEncode(hidden)}',
+      ].join(' '),
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
+    final watch = watches.first;
+    final grouped = watches.length > 1;
     return ListenableBuilder(
       listenable: monitor,
       builder: (context, _) {
-        final group = monitor.resultFor(watch);
-        final snapshot = group.snapshot?.withoutStatuses(hiddenStatuses);
-        final error = group.error;
+        final groups = [
+          for (final watch in watches)
+            (watch: watch, result: monitor.resultFor(watch)),
+        ];
+        final loaded = groups.every((group) => group.result.snapshot != null);
+        final sections = [
+          for (final group in groups)
+            if (group.result.snapshot?.withoutStatuses(hiddenStatuses)
+                case final snapshot? when snapshot.issues.isNotEmpty)
+              (repository: group.watch.repository, issues: snapshot.issues),
+        ];
+        final snapshot = loaded ? sections : null;
+        final count = sections.fold(
+          0,
+          (int total, section) => total + section.issues.length,
+        );
+        final errors = {for (final group in groups) ?group.result.error};
+        final error = errors.isEmpty ? null : errors.join(' ');
         final scheme = Theme.of(context).colorScheme;
+        final rows = [
+          for (final section in sections) ...[
+            if (grouped) (repository: section.repository, issue: null),
+            for (final issue in section.issues)
+              (repository: section.repository, issue: issue),
+          ],
+        ];
 
         return Scaffold(
           appBar: AppBar(
@@ -38,11 +88,7 @@ class IssueListPage extends StatelessWidget {
             }),
             actions: [
               TextButton.icon(
-                onPressed: () => openGitHubLink(
-                  context,
-                  github,
-                  watch.urlWithoutStatuses(hiddenStatuses),
-                ),
+                onPressed: () => openGitHubLink(context, github, _searchUrl),
                 icon: const Icon(Icons.open_in_new, size: 16),
                 label: const Text('Search on GitHub'),
               ),
@@ -69,13 +115,17 @@ class IssueListPage extends StatelessWidget {
                       style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(width: 9),
-                    if (snapshot != null) Text(plural(snapshot.count, 'issue')),
+                    if (snapshot != null) Text(plural(count, 'issue')),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Tooltip(
-                        message: watch.repository,
+                        message: watches
+                            .map((watch) => watch.repository)
+                            .join('\n'),
                         child: Text(
-                          watch.repoName,
+                          grouped
+                              ? plural(watches.length, 'repo')
+                              : watch.repoName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.end,
@@ -114,18 +164,27 @@ class IssueListPage extends StatelessWidget {
                     ),
                   ),
                 )
-              else if (snapshot.issues.isEmpty)
+              else if (rows.isEmpty)
                 const Expanded(
                   child: Center(child: Text('No matching open issues.')),
                 )
               else
                 Expanded(
                   child: ListView.separated(
-                    itemCount: snapshot.issues.length,
+                    itemCount: rows.length,
                     separatorBuilder: (_, _) =>
                         const Divider(height: 1, indent: 16, endIndent: 16),
                     itemBuilder: (context, index) {
-                      final issue = snapshot.issues[index];
+                      final (:repository, :issue) = rows[index];
+                      if (issue == null) {
+                        return Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                          child: Text(
+                            repository.split('/').last,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        );
+                      }
                       final date = MaterialLocalizations.of(
                         context,
                       ).formatCompactDate(issue.updatedAt);
@@ -141,7 +200,7 @@ class IssueListPage extends StatelessWidget {
                         onTap: () => openGitHubLink(
                           context,
                           github,
-                          issue.urlFor(watch.repository),
+                          issue.urlFor(repository),
                         ),
                         title: Text('#${issue.number}  ${issue.title}'),
                         subtitle: Text(

@@ -125,8 +125,29 @@ class GitHubIssue {
   final List<String> assignees;
   final String? status;
 
+  /// Severity from the `S1`/`S2` labels; anything else counts as `S3`.
+  String get severity {
+    final names = {for (final label in labels) label.toUpperCase()};
+    return names.contains('S1')
+        ? 'S1'
+        : names.contains('S2')
+        ? 'S2'
+        : 'S3';
+  }
+
   Uri urlFor(String repository) =>
       Uri.https('github.com', '/$repository/issues/$number');
+}
+
+const severities = ['S1', 'S2', 'S3'];
+
+extension SeverityQuery on String {
+  /// GitHub search terms matching [GitHubIssue.severity].
+  String get severityQuery => switch (this) {
+    'S1' => 'label:S1',
+    'S2' => 'label:S2 -label:S1',
+    _ => '-label:S1 -label:S2',
+  };
 }
 
 class IssueSnapshot {
