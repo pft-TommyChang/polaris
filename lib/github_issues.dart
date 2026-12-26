@@ -1,0 +1,382 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+const defaultRepository = 'perfect-corp/YouCamPerfect';
+
+extension IssueStatusLabel on String {
+  String get statusLabel => switch (toLowerCase()) {
+    '' => '未設定狀態',
+    'in review' => 'Review',
+    _ => this,
+  };
+}
+
+class IssueWatch {
+  const IssueWatch(this.repository, [this.assignee, this.status]);
+
+  factory IssueWatch.fromJson(Map<String, dynamic> json) => IssueWatch(
+    json['repository'] as String,
+    json['assignee'] as String?,
+    json['status'] as String?,
+  );
+
+  final String repository;
+  final String? assignee;
+  final String? status;
+
+  String get repoKey => repository.toLowerCase();
+  String get repoName => repository.split('/').last;
+  bool get hasFilters => assignee != null || status != null;
+
+  String get name => switch (assignee) {
+    null => '全部 assignee',
+    '' => '未指派',
+    final login => login.startsWith('pft-') ? login.substring(4) : login,
+  };
+
+  String get statusLabel => status?.statusLabel ?? '所有狀態';
+
+  String get query => [
+    'is:issue',
+    'is:open',
+    if (assignee == '')
+      'no:assignee'
+    else if (assignee != null)
+      'assignee:$assignee',
+    if (status == '')
+      'no:status'
+    else if (status != null)
+      'status:${jsonEncode(status)}',
+  ].join(' ');
+
+  Uri get url => urlWithoutStatuses(const {});
+
+  Uri urlWithoutStatuses(Set<String> hiddenStatuses) =>
+      Uri.https('github.com', '/$repository/issues', {
+        'q': [
+          query,
+          if (status == null)
+            for (final hidden in hiddenStatuses)
+              hidden.isEmpty ? 'has:status' : '-status:${jsonEncode(hidden)}',
+        ].join(' '),
+      });
+
+  bool includes(GitHubIssue issue) {
+    final login = assignee?.toLowerCase();
+    final matchesAssignee = switch (login) {
+      null => true,
+      '' => issue.assignees.isEmpty,
+      _ => issue.assignees.any((assignee) => assignee.toLowerCase() == login),
+    };
+    return matchesAssignee &&
+        (status == null || status == (issue.status ?? ''));
+  }
+
+  Map<String, String> toJson() => {
+    'repository': repository,
+    'assignee': ?assignee,
+    'status': ?status,
+  };
+
+  (String, String?, String?) get _identity =>
+      (repoKey, assignee?.toLowerCase(), status);
+
+  @override
+  bool operator ==(Object other) =>
+      other is IssueWatch && _identity == other._identity;
+
+  @override
+  int get hashCode => _identity.hashCode;
+}
+
+const issueWatches = [
+  IssueWatch(defaultRepository, 'pft-AfraTsai', 'Todo'),
+  IssueWatch(defaultRepository, 'pft-KimWu', 'Todo'),
+  IssueWatch(defaultRepository, 'pft-CarlWang', 'In review'),
+  IssueWatch(defaultRepository, 'pft-CarolynHsu', 'In review'),
+  IssueWatch(defaultRepository, 'pft-JoshLai', 'In review'),
+  IssueWatch(defaultRepository, 'pft-SharonHsieh', 'Todo'),
+  IssueWatch(defaultRepository, 'pft-DannyChang', 'Todo'),
+  IssueWatch(defaultRepository, 'pft-JouyunYang', 'In review'),
+];
+
+class GitHubIssue {
+  GitHubIssue.fromJson(Map<String, dynamic> json)
+    : number = json['number'] as int,
+      title = json['title'] as String,
+      updatedAt = DateTime.parse(json['updated_at'] as String).toLocal(),
+      assignees = [
+        for (final assignee in (json['assignees'] as List? ?? const []))
+          assignee['login'] as String,
+      ],
+      status = json['status']?['name'] as String?,
+      labels = [
+        for (final label in json['labels'] as List) label['name'] as String,
+      ];
+
+  final int number;
+  final String title;
+  final DateTime updatedAt;
+  final List<String> labels;
+  final List<String> assignees;
+  final String? status;
+
+  Uri urlFor(String repository) =>
+      Uri.https('github.com', '/$repository/issues/$number');
+}
+
+class IssueSnapshot {
+  const IssueSnapshot(this.issues);
+
+  factory IssueSnapshot.fromRepository(Iterable<dynamic> items) {
+    final byNumber = <int, GitHubIssue>{};
+    for (final item in items) {
+      if (item['is_pull_request'] == true || item['state'] != 'open') continue;
+      final issue = GitHubIssue.fromJson(item as Map<String, dynamic>);
+      byNumber[issue.number] = issue;
+    }
+    final issues = byNumber.values.toList()
+      ..sort((a, b) {
+        final updated = b.updatedAt.compareTo(a.updatedAt);
+        return updated == 0 ? b.number.compareTo(a.number) : updated;
+      });
+    return IssueSnapshot(List.unmodifiable(issues));
+  }
+
+  int get count => issues.length;
+  final List<GitHubIssue> issues;
+
+  IssueSnapshot withoutStatuses(Set<String> hidden) => hidden.isEmpty
+      ? this
+      : IssueSnapshot(
+          List.unmodifiable(
+            issues.where((issue) => !hidden.contains(issue.status ?? '')),
+          ),
+        );
+
+  IssueSnapshot forWatch(IssueWatch watch) => watch.hasFilters
+      ? IssueSnapshot(List.unmodifiable(issues.where(watch.includes)))
+      : this;
+}
+
+class GitHubFailure implements Exception {
+  const GitHubFailure(this.message, {this.httpStatus});
+
+  final String message;
+  final int? httpStatus;
+
+  factory GitHubFailure.fromOutput(String output) {
+    final message = output.toLowerCase();
+    final status = int.tryParse(
+      RegExp(r'http (\d{3})').firstMatch(message)?.group(1) ?? '',
+    );
+    if (message.contains('rate limit') || status == 429) {
+      return GitHubFailure('GitHub 查詢已達頻率上限，請稍後再試。', httpStatus: status);
+    }
+    if (message.contains('gh auth login') ||
+        status == 401 ||
+        message.contains('bad credentials')) {
+      return GitHubFailure('請在終端機執行 gh auth login，再重新整理。', httpStatus: status);
+    }
+    if (status == 403 || status == 404 || status == 422) {
+      return GitHubFailure(
+        'GitHub 無法讀取這項資料。請確認 repo 存在，且登入帳號有讀取權限。',
+        httpStatus: status,
+      );
+    }
+    return GitHubFailure('無法連線到 GitHub，請稍後再試。', httpStatus: status);
+  }
+}
+
+class GitHubIssues {
+  const GitHubIssues();
+
+  Future<bool> openInBrowser(Uri url) async {
+    try {
+      final result = await Process.run('/usr/bin/open', [url.toString()]);
+      return result.exitCode == 0;
+    } on ProcessException {
+      return false;
+    }
+  }
+
+  Future<String> currentLogin() =>
+      _api('user', (json) => json['login'] as String);
+
+  Future<List<String>> repositories(String input) {
+    final term = input.trim();
+    if (term.isEmpty) {
+      return _api(
+        'user/repos',
+        (json) => _repositoryNames(json as List),
+        fields: {'sort': 'updated', 'per_page': '40'},
+      );
+    }
+
+    final url = Uri.tryParse(term);
+    final segments = url?.host.toLowerCase() == 'github.com'
+        ? url!.pathSegments
+        : const <String>[];
+    final address = segments.length >= 2 ? segments.take(2).join('/') : term;
+    if (RegExp(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$').hasMatch(address)) {
+      return _api('repos/$address', (json) => _repositoryNames([json]));
+    }
+
+    return _api(
+      'search/repositories',
+      (json) => _repositoryNames(json['items'] as List),
+      fields: {'q': '$term in:name', 'per_page': '40'},
+    );
+  }
+
+  List<String> _repositoryNames(List<dynamic> entries) => [
+    for (final repo in entries)
+      if (repo['has_issues'] == true) repo['full_name'] as String,
+  ];
+
+  Future<List<String>> assignees(String repository) => _api(
+    'repos/$repository/assignees',
+    (pages) => [
+      for (final page in pages as List)
+        for (final user in page as List) user['login'] as String,
+    ]..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase())),
+    paginate: true,
+    fields: {'per_page': '100'},
+  );
+
+  Future<List<String>> openStatuses(String repository) async {
+    try {
+      return await _api(
+        'repos/$repository/planning-statuses',
+        (json) => [
+          for (final status in json as List)
+            if (!const {
+              'completed',
+              'not_planned',
+              'duplicate',
+            }.contains(status['category']))
+              status['name'] as String,
+        ],
+        apiVersion: '2026-03-10',
+      );
+    } on GitHubFailure catch (error) {
+      if (error.httpStatus != 404) rethrow;
+      throw const GitHubFailure(
+        'GitHub 未提供此 repo 的 Issue status，請確認功能已開啟且登入帳號有讀取權限。',
+      );
+    }
+  }
+
+  Future<IssueSnapshot> openIssues(String repository) => _api(
+    'repos/$repository/issues',
+    (items) => IssueSnapshot.fromRepository(items as Iterable<dynamic>),
+    paginate: true,
+    apiVersion: '2026-03-10',
+    timeout: const Duration(minutes: 3),
+    jq: '''
+      .[] | {
+        number, title, state, updated_at, status,
+        is_pull_request: has("pull_request"),
+        assignees: [.assignees[] | {login}],
+        labels: [.labels[] | {name}]
+      }
+    ''',
+    fields: {
+      'state': 'open',
+      'sort': 'created',
+      'direction': 'asc',
+      'per_page': '100',
+    },
+  );
+
+  Future<T> _api<T>(
+    String endpoint,
+    T Function(dynamic) parse, {
+    Map<String, String> fields = const {},
+    bool paginate = false,
+    String? apiVersion,
+    String? jq,
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    final cli = _findCli();
+    final Process process;
+    try {
+      process = await Process.start(
+        cli,
+        [
+          'api',
+          '--hostname',
+          'github.com',
+          '--method',
+          'GET',
+          if (paginate) '--paginate',
+          if (paginate && jq == null) '--slurp',
+          if (jq != null) ...['--jq', jq],
+          if (apiVersion != null) ...[
+            '-H',
+            'X-GitHub-Api-Version: $apiVersion',
+          ],
+          endpoint,
+          for (final field in fields.entries) ...[
+            '-f',
+            '${field.key}=${field.value}',
+          ],
+        ],
+        environment: const {'GH_PROMPT_DISABLED': '1'},
+      );
+    } on ProcessException {
+      throw const GitHubFailure('無法啟動 GitHub CLI（gh）。');
+    }
+
+    // Drain both streams while waiting for the process to exit.
+    final output = process.stdout.transform(utf8.decoder).join();
+    final errors = process.stderr.transform(utf8.decoder).join();
+    final List<Object> result;
+    try {
+      result = await Future.wait<Object>([
+        process.exitCode,
+        output,
+        errors,
+      ]).timeout(timeout);
+    } on TimeoutException {
+      process.kill(ProcessSignal.sigkill);
+      throw const GitHubFailure('GitHub 查詢逾時，請重新整理。');
+    }
+
+    if (result[0] != 0) {
+      throw GitHubFailure.fromOutput(result[2] as String);
+    }
+    try {
+      final body = result[1] as String;
+      return parse(
+        jq == null
+            ? jsonDecode(body)
+            : const LineSplitter()
+                  .convert(body)
+                  .where((line) => line.isNotEmpty)
+                  .map(jsonDecode),
+      );
+    } on FormatException {
+      throw const GitHubFailure('GitHub 回傳了無法讀取的資料。');
+    } on TypeError {
+      throw const GitHubFailure('GitHub 回傳了無法讀取的資料。');
+    }
+  }
+
+  String _findCli() {
+    final path = Platform.environment['PATH'] ?? '';
+    final directories = [
+      ...path.split(':').where((directory) => directory.startsWith('/')),
+      '/opt/homebrew/bin',
+      '/usr/local/bin',
+      '/opt/local/bin',
+      '/usr/bin',
+    ];
+    for (final directory in directories) {
+      final gh = File('$directory/gh');
+      if (gh.existsSync()) return gh.path;
+    }
+    throw const GitHubFailure('請在終端機執行 brew install gh，再登入 GitHub。');
+  }
+}

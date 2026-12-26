@@ -1,0 +1,177 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import 'github_issues.dart';
+
+class WatchedIssues {
+  const WatchedIssues(this.watch, {this.snapshot, this.error});
+
+  final IssueWatch watch;
+  final IssueSnapshot? snapshot;
+  final String? error;
+  int? get count => snapshot?.count;
+}
+
+class IssueMonitor extends ChangeNotifier {
+  IssueMonitor({
+    required this.openIssues,
+    List<IssueWatch> watches = issueWatches,
+  }) : _watches = List.of(watches) {
+    _syncRepositories();
+  }
+
+  static const interval = Duration(minutes: 10);
+  final Future<IssueSnapshot> Function(String repository) openIssues;
+  List<IssueWatch> _watches;
+  Map<String, WatchedIssues> _repositories = {};
+
+  List<IssueWatch> get watches => List.unmodifiable(_watches);
+  Iterable<WatchedIssues> get repositories => _repositories.values;
+
+  Timer? _timer;
+  DateTime? _nextAutoRefresh;
+  DateTime? get nextAutoRefresh => _nextAutoRefresh;
+  DateTime? lastCompleteRefresh;
+  bool refreshing = false;
+  bool _disposed = false;
+
+  Set<String> get statuses => {
+    for (final repo in repositories)
+      for (final issue in repo.snapshot?.issues ?? const <GitHubIssue>[])
+        issue.status ?? '',
+  };
+
+  void start() {
+    if (_disposed || _timer != null) return;
+    _scheduleAutoRefresh();
+    unawaited(refresh());
+  }
+
+  void _scheduleAutoRefresh() {
+    _nextAutoRefresh = DateTime.now().add(interval);
+    _timer = Timer(interval, () {
+      _scheduleAutoRefresh();
+      if (refreshing || _repositories.isEmpty) {
+        notifyListeners();
+      } else {
+        unawaited(refresh());
+      }
+    });
+  }
+
+  void _syncRepositories() {
+    final current = <String, WatchedIssues>{};
+    for (final watch in _watches) {
+      current.putIfAbsent(
+        watch.repoKey,
+        () =>
+            _repositories[watch.repoKey] ??
+            WatchedIssues(IssueWatch(watch.repository)),
+      );
+    }
+    _repositories = current;
+  }
+
+  void replaceWatches(List<IssueWatch> watches) {
+    if (_disposed || listEquals(watches, _watches)) return;
+
+    final previous = _repositories;
+    _watches = List.of(watches);
+    _syncRepositories();
+
+    final added = _repositories.entries
+        .where((entry) => !previous.containsKey(entry.key))
+        .map((entry) => entry.value)
+        .toList();
+    if (added.isNotEmpty && !refreshing) {
+      unawaited(
+        _refresh(added, complete: added.length == _repositories.length),
+      );
+      return;
+    }
+    notifyListeners();
+  }
+
+  WatchedIssues resultFor(IssueWatch watch) {
+    final repo = _repositories[watch.repoKey];
+    return WatchedIssues(
+      watch,
+      snapshot: repo?.snapshot?.forWatch(watch),
+      error: repo?.error,
+    );
+  }
+
+  int? countFor([String? status]) {
+    if (repositories.any((repo) => repo.snapshot == null)) return null;
+    return repositories.fold<int>(0, (total, repo) {
+      final issues = repo.snapshot!.issues;
+      return total +
+          (status == null
+              ? issues.length
+              : issues.where((issue) => (issue.status ?? '') == status).length);
+    });
+  }
+
+  Future<void> refresh() => _refresh(repositories.toList(), complete: true);
+
+  Future<void> _refresh(
+    List<WatchedIssues> pending, {
+    required bool complete,
+  }) async {
+    if (_disposed || refreshing || pending.isEmpty) return;
+    refreshing = true;
+    notifyListeners();
+
+    // Apply results only to repos that still exist. A repo added mid-refresh
+    // gets its own request before the refresh finishes.
+    while (pending.isNotEmpty) {
+      final results = await Future.wait(pending.map(_refreshRepo));
+      if (_disposed) return;
+
+      for (final result in results) {
+        final key = result.watch.repoKey;
+        if (_repositories.containsKey(key)) _repositories[key] = result;
+      }
+      pending = repositories
+          .where((repo) => repo.snapshot == null && repo.error == null)
+          .toList();
+    }
+
+    if (complete &&
+        _repositories.isNotEmpty &&
+        repositories.every(
+          (repo) => repo.error == null && repo.snapshot != null,
+        )) {
+      lastCompleteRefresh = DateTime.now();
+    }
+    refreshing = false;
+    notifyListeners();
+  }
+
+  Future<WatchedIssues> _refreshRepo(WatchedIssues repo) async {
+    try {
+      final snapshot = await openIssues(repo.watch.repository);
+      return WatchedIssues(repo.watch, snapshot: snapshot);
+    } on GitHubFailure catch (error) {
+      return WatchedIssues(
+        repo.watch,
+        snapshot: repo.snapshot,
+        error: error.message,
+      );
+    } on Exception {
+      return WatchedIssues(
+        repo.watch,
+        snapshot: repo.snapshot,
+        error: '無法讀取 GitHub Issues。',
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _timer?.cancel();
+    super.dispose();
+  }
+}
