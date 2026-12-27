@@ -30,11 +30,27 @@ class IssueMonitor extends ChangeNotifier {
       Duration(seconds: 5),
       Duration(seconds: 15),
     ],
-  }) : _watches = List.of(watches) {
+    Duration? interval = defaultInterval,
+  }) : _watches = List.of(watches),
+       _interval = interval {
     _syncRepositories();
   }
 
-  static const interval = Duration(minutes: 10);
+  static const defaultInterval = Duration(minutes: 10);
+
+  /// Time between auto-refreshes; `null` turns auto-refresh off.
+  Duration? get interval => _interval;
+  Duration? _interval;
+  set interval(Duration? value) {
+    if (value == _interval) return;
+    _interval = value;
+    if (!_started || _disposed) return;
+    _timer?.cancel();
+    _scheduleAutoRefresh();
+    notifyListeners();
+  }
+
+  bool _started = false;
   final Future<IssueSnapshot> Function(String repository) openIssues;
 
   /// Waits before retrying a network failure (e.g. Wi-Fi still reconnecting
@@ -60,12 +76,19 @@ class IssueMonitor extends ChangeNotifier {
   };
 
   void start() {
-    if (_disposed || _timer != null) return;
+    if (_disposed || _started) return;
+    _started = true;
     _scheduleAutoRefresh();
     unawaited(refresh());
   }
 
   void _scheduleAutoRefresh() {
+    final interval = _interval;
+    if (interval == null) {
+      _timer = null;
+      _nextAutoRefresh = null;
+      return;
+    }
     _nextAutoRefresh = DateTime.now().add(interval);
     _timer = Timer(interval, () {
       _scheduleAutoRefresh();

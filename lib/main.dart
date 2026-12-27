@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 
 import 'github_issues.dart';
 import 'issue_monitor.dart';
+import 'view_settings.dart';
 import 'watch_store.dart';
+import 'widgets/context_menu.dart';
 import 'widgets/dashboard.dart';
 
 Future<void> main() async {
@@ -17,13 +19,19 @@ Future<void> main() async {
   );
   final watches = await store.load();
   final hiddenStatuses = await store.loadHiddenStatuses();
+  final settings = await store.loadViewSettings();
 
   runApp(
     PolarisApp(
       github: github,
       store: store,
       hiddenStatuses: hiddenStatuses,
-      monitor: IssueMonitor(openIssues: github.openIssues, watches: watches),
+      settings: settings,
+      monitor: IssueMonitor(
+        openIssues: github.openIssues,
+        watches: watches,
+        interval: settings.refreshInterval,
+      ),
     ),
   );
 }
@@ -35,6 +43,8 @@ class PolarisApp extends StatefulWidget {
     required this.store,
     required this.monitor,
     this.hiddenStatuses = const {},
+    this.settings = const ViewSettings(),
+    this.contextMenu = const NativeContextMenu(),
   });
 
   final GitHubIssues github;
@@ -42,19 +52,37 @@ class PolarisApp extends StatefulWidget {
   final IssueMonitor monitor;
   final Set<String> hiddenStatuses;
 
+  /// Settings page choices as loaded at launch.
+  final ViewSettings settings;
+
+  /// Right-click menus; tests pass a fake.
+  final ContextMenu contextMenu;
+
   @override
   State<PolarisApp> createState() => _PolarisAppState();
 }
 
 class _PolarisAppState extends State<PolarisApp> {
+  late final _settings = ValueNotifier(widget.settings);
+
   @override
   void initState() {
     super.initState();
+    _settings.addListener(_applySettings);
     widget.monitor.start();
+  }
+
+  /// Settings take effect and are saved as soon as they change.
+  void _applySettings() {
+    final settings = _settings.value;
+    widget.monitor.interval = settings.refreshInterval;
+    // Best effort: a failed write only loses the change for the next launch.
+    widget.store.saveViewSettings(settings).ignore();
   }
 
   @override
   void dispose() {
+    _settings.dispose();
     widget.monitor.dispose();
     super.dispose();
   }
@@ -85,6 +113,8 @@ class _PolarisAppState extends State<PolarisApp> {
         github: widget.github,
         store: widget.store,
         hiddenStatuses: widget.hiddenStatuses,
+        settings: _settings,
+        contextMenu: widget.contextMenu,
       ),
     );
   }

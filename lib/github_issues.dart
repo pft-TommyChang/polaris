@@ -152,6 +152,8 @@ Uri withLabelQuery(Uri url, Set<String>? labels) {
   );
 }
 
+typedef GitHubUser = ({String login, String? avatarUrl});
+
 /// A repo label: name and GitHub hex color (no `#`).
 typedef RepoLabel = ({String name, String? color});
 
@@ -338,8 +340,14 @@ class GitHubIssues {
     }
   }
 
-  Future<String> currentLogin() =>
-      _api('user', (json) => json['login'] as String);
+  /// The signed-in gh account: login and avatar image URL.
+  Future<GitHubUser> currentUser() => _api(
+    'user',
+    (json) => (
+      login: json['login'] as String,
+      avatarUrl: json['avatar_url'] as String?,
+    ),
+  );
 
   Future<List<String>> repositories(String input) {
     final term = input.trim();

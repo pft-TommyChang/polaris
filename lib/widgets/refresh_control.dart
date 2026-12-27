@@ -2,18 +2,20 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../issue_monitor.dart';
-
 class RefreshControl extends StatefulWidget {
   const RefreshControl({
     super.key,
     required this.nextAutoRefresh,
+    required this.interval,
     required this.lastRefresh,
     required this.refreshing,
     required this.onRefresh,
   });
 
   final DateTime? nextAutoRefresh;
+
+  /// Auto-refresh period; `null` when auto-refresh is off (empty ring).
+  final Duration? interval;
 
   /// Shown next to the ring: when the issues were last fully updated.
   final DateTime? lastRefresh;
@@ -46,10 +48,13 @@ class _RefreshControlState extends State<RefreshControl> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final due = widget.nextAutoRefresh;
-    final remaining = due?.difference(DateTime.now()) ?? IssueMonitor.interval;
-    final fraction =
-        (1 - remaining.inMilliseconds / IssueMonitor.interval.inMilliseconds)
-            .clamp(0.0, 1.0);
+    final interval = widget.interval;
+    final fraction = interval == null || due == null
+        ? 0.0
+        : (1 -
+                  due.difference(DateTime.now()).inMilliseconds /
+                      interval.inMilliseconds)
+              .clamp(0.0, 1.0);
     String format(DateTime? time) => time == null
         ? '—'
         : MaterialLocalizations.of(context).formatTimeOfDay(
@@ -59,10 +64,12 @@ class _RefreshControlState extends State<RefreshControl> {
     final time = format(widget.lastRefresh);
     final updatedLabel = 'Last updated $time';
 
-    return Tooltip(
-      message:
-          '$updatedLabel · Next auto-refresh ${format(due)}'
-          ' · Every ${IssueMonitor.interval.inMinutes} min\nRefresh now (⌘R)',
+    // Described for screen readers only; no hover popup.
+    return Semantics(
+      tooltip: interval == null
+          ? '$updatedLabel · Auto-refresh off\nRefresh now (⌘R)'
+          : '$updatedLabel · Next auto-refresh ${format(due)}'
+                ' · Every ${interval.inMinutes} min\nRefresh now (⌘R)',
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

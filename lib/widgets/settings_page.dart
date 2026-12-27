@@ -1,169 +1,139 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:settings_ui/settings_ui.dart';
 
-import '../github_issues.dart';
-import '../issue_monitor.dart';
-import '../watch_store.dart';
-import 'watch_editor.dart';
+import '../view_settings.dart';
 import 'toast.dart';
 
+/// Settings, laid out like Sirius' setting page (settings_ui, macOS style).
+/// Changes apply and save as soon as they are made.
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({
-    super.key,
-    required this.github,
-    required this.monitor,
-    required this.store,
-  });
+  const SettingsPage({super.key, required this.settings});
 
-  final GitHubIssues github;
-  final IssueMonitor monitor;
-  final WatchStore store;
+  final ValueNotifier<ViewSettings> settings;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  late Future<String> _login = widget.github.currentLogin();
-  bool _saving = false;
+  // "1.0.0 (1)" like Sirius' About → Version; a dash if it can't be read.
+  late final Future<String> _version = PackageInfo.fromPlatform().then(
+    (info) => '${info.version} (${info.buildNumber})',
+    onError: (Object _) => '—',
+  );
 
-  List<IssueWatch> get _watches => widget.monitor.watches.toList();
+  void _update(ViewSettings next) => widget.settings.value = next;
 
-  Future<void> _edit([IssueWatch? editing]) async {
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (context) => WatchEditor(
-          github: widget.github,
-          editing: editing,
-          onSave: (watch) async {
-            final watches = _watches;
-            if (editing == null) {
-              watches.add(watch);
-            } else {
-              watches[watches.indexOf(editing)] = watch;
-            }
-            return _save(watches);
-          },
+  Future<void> _chooseRefresh(BuildContext context, ViewSettings value) async {
+    final minutes = await showCupertinoModalPopup<int>(
+      context: context,
+      builder: (context) => CupertinoActionSheet(
+        title: const Text('Refresh Time'),
+        message: const Text('How often Polaris reloads GitHub issues'),
+        actions: [
+          for (final choice in ViewSettings.refreshChoices)
+            CupertinoActionSheetAction(
+              key: ValueKey('refresh-$choice'),
+              isDefaultAction: choice == value.refreshMinutes,
+              onPressed: () => Navigator.pop(context, choice),
+              child: Text(ViewSettings.refreshLabel(choice)),
+            ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
         ),
       ),
     );
-  }
-
-  Future<void> _delete(IssueWatch watch) async {
-    final error = await _save(_watches..remove(watch));
-    if (mounted && error != null) showToast(context, error);
-  }
-
-  Future<String?> _save(List<IssueWatch> watches) async {
-    setState(() => _saving = true);
-    try {
-      await widget.store.save(watches);
-      widget.monitor.replaceWatches(watches);
-      return null;
-    } on Exception {
-      return 'Unable to save Polaris watch settings.';
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
+    if (minutes != null) _update(value.copyWith(refreshMinutes: minutes));
   }
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('Watch Settings')),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: FilledButton.icon(
-            onPressed: _saving ? null : _edit,
-            icon: const Icon(Icons.add),
-            label: const Text('Add Watch'),
-          ),
+      appBar: AppBar(title: const Text('Setting')),
+      body: ValueListenableBuilder(
+        valueListenable: widget.settings,
+        builder: (context, value, _) => SettingsList(
+          platform: DevicePlatform.macOS,
+          sections: [
+            SettingsSection(
+              title: const Text('Refresh'),
+              tiles: [
+                SettingsTile(
+                  key: const ValueKey('setting-refresh'),
+                  leading: const Icon(Icons.update),
+                  title: const Text('Refresh Time'),
+                  trailing: Text(
+                    ViewSettings.refreshLabel(value.refreshMinutes),
+                  ),
+                  onPressed: (context) => _chooseRefresh(context, value),
+                ),
+              ],
+            ),
+            SettingsSection(
+              title: const Text('Card Height'),
+              tiles: [
+                SettingsTile(
+                  key: const ValueKey('setting-card-height-tile'),
+                  title: Slider(
+                    key: const ValueKey('setting-card-height'),
+                    min: ViewSettings.minCardHeight,
+                    max: ViewSettings.maxCardHeight,
+                    divisions:
+                        ((ViewSettings.maxCardHeight -
+                                    ViewSettings.minCardHeight) /
+                                10)
+                            .round(),
+                    value: value.cardHeight,
+                    onChanged: (height) =>
+                        _update(value.copyWith(cardHeight: height)),
+                  ),
+                  trailing: Text('${value.cardHeight.round()}'),
+                  // Like Sirius: tapping the row restores the default.
+                  onPressed: (context) {
+                    _update(
+                      value.copyWith(
+                        cardHeight: ViewSettings.defaultCardHeight,
+                      ),
+                    );
+                    showToast(context, 'Reset To Default');
+                  },
+                ),
+              ],
+            ),
+            SettingsSection(
+              title: const Text('Chart'),
+              tiles: [
+                SettingsTile.switchTile(
+                  key: const ValueKey('setting-count'),
+                  leading: const Icon(Icons.numbers),
+                  title: const Text('Count'),
+                  description: const Text('Show numbers on the chart'),
+                  initialValue: value.showCounts,
+                  onToggle: (show) => _update(value.copyWith(showCounts: show)),
+                ),
+              ],
+            ),
+            SettingsSection(
+              title: const Text('About'),
+              tiles: [
+                SettingsTile(
+                  key: const ValueKey('setting-version'),
+                  leading: const Icon(Icons.bug_report_outlined),
+                  title: const Text('Version'),
+                  trailing: FutureBuilder(
+                    future: _version,
+                    builder: (context, snapshot) => Text(snapshot.data ?? '—'),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
-      body: ListenableBuilder(
-        listenable: widget.monitor,
-        builder: (context, _) {
-          final watches = _watches;
-          return ListView(
-            children: [
-              FutureBuilder<String>(
-                future: _login,
-                builder: (context, snapshot) => ListTile(
-                  leading: const Icon(Icons.account_circle_outlined),
-                  title: Text(
-                    snapshot.data == null
-                        ? 'GitHub CLI'
-                        : 'GitHub CLI · ${snapshot.data}',
-                  ),
-                  subtitle: Text(
-                    snapshot.connectionState == ConnectionState.waiting
-                        ? 'Checking GitHub account…'
-                        : _accountMessage(snapshot),
-                  ),
-                  trailing: IconButton(
-                    tooltip: 'Recheck GitHub sign-in',
-                    icon: const Icon(Icons.refresh),
-                    onPressed: () =>
-                        setState(() => _login = widget.github.currentLogin()),
-                  ),
-                ),
-              ),
-              if (widget.store.loadWarning case final warning?)
-                ListTile(
-                  leading: Icon(
-                    Icons.warning_amber_rounded,
-                    color: scheme.error,
-                  ),
-                  title: Text(warning),
-                ),
-              const Divider(height: 1),
-              if (watches.isEmpty)
-                const ListTile(title: Text('No watches yet.')),
-              for (final watch in watches)
-                ListTile(
-                  title: Tooltip(
-                    message: watch.repository,
-                    child: Text(
-                      watch.repoName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  subtitle: Text(
-                    watch.labelsLabel,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  onTap: _saving ? null : () => _edit(watch),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: 'Edit watch',
-                        icon: const Icon(Icons.edit_outlined),
-                        onPressed: _saving ? null : () => _edit(watch),
-                      ),
-                      IconButton(
-                        tooltip: 'Delete watch',
-                        icon: const Icon(Icons.delete_outline),
-                        onPressed: _saving ? null : () => _delete(watch),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          );
-        },
-      ),
     );
-  }
-
-  String _accountMessage(AsyncSnapshot<String> snapshot) {
-    return switch (snapshot.error) {
-      GitHubFailure(:final message) => message,
-      null => 'Using local gh sign-in',
-      _ => 'Unable to verify GitHub sign-in.',
-    };
   }
 }

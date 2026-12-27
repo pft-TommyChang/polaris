@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 
 import '../github_issues.dart';
 import '../issue_monitor.dart';
+import '../view_settings.dart';
 import '../watch_store.dart';
+import 'context_menu.dart';
 import 'github_link.dart';
 import 'issue_card.dart';
 import 'issue_list_page.dart';
@@ -12,6 +14,7 @@ import 'refresh_control.dart';
 import 'settings_page.dart';
 import 'status_style.dart';
 import 'toast.dart';
+import 'watches_page.dart';
 
 class Dashboard extends StatefulWidget {
   const Dashboard({
@@ -20,12 +23,18 @@ class Dashboard extends StatefulWidget {
     required this.github,
     required this.store,
     this.hiddenStatuses = const {},
+    required this.settings,
+    this.contextMenu = const NativeContextMenu(),
   });
 
   final IssueMonitor monitor;
   final GitHubIssues github;
   final WatchStore store;
   final Set<String> hiddenStatuses;
+  final ValueNotifier<ViewSettings> settings;
+
+  /// Right-click menus; replaced by a fake in tests.
+  final ContextMenu contextMenu;
 
   @override
   State<Dashboard> createState() => _DashboardState();
@@ -107,67 +116,32 @@ class _DashboardState extends State<Dashboard> {
   }
 
   /// Sirius-style card context menu: Clone, Add by tags, Remove.
-  Future<void> _showCardMenu(
+  /// Sirius-style card context menu (native macOS menu): Clone,
+  /// Add by tags…, Remove.
+  void _showCardMenu(
     BuildContext context,
-    Offset position,
     int index,
     List<GitHubIssue> issues,
-  ) async {
+  ) {
     final watch = widget.monitor.watches[index];
-    final overlay =
-        Overlay.of(context).context.findRenderObject()! as RenderBox;
-    final action = await showMenu<String>(
-      context: context,
-      position: RelativeRect.fromRect(
-        position & const Size(1, 1),
-        Offset.zero & overlay.size,
+    widget.contextMenu.show([
+      // Same repo and tags, right below this card.
+      (label: 'Clone', onSelected: () => _addWatch(index, watch.labels)),
+      (
+        label: 'Add by tags…',
+        onSelected: () {
+          if (!context.mounted) return;
+          openAddByTags(
+            context,
+            repository: watch.repository,
+            issues: issues,
+            onAdd: (labels) => _addWatch(index, labels),
+          );
+        },
       ),
-      items: const [
-        PopupMenuItem(
-          key: ValueKey('card-clone'),
-          value: 'clone',
-          child: ListTile(
-            dense: true,
-            leading: Icon(Icons.copy_all_outlined),
-            title: Text('Clone'),
-          ),
-        ),
-        PopupMenuItem(
-          key: ValueKey('card-add-by-tags'),
-          value: 'add',
-          child: ListTile(
-            dense: true,
-            leading: Icon(Icons.add_card_outlined),
-            title: Text('Add by tags…'),
-          ),
-        ),
-        PopupMenuDivider(),
-        PopupMenuItem(
-          key: ValueKey('card-remove'),
-          value: 'remove',
-          child: ListTile(
-            dense: true,
-            leading: Icon(Icons.delete_outline),
-            title: Text('Remove'),
-          ),
-        ),
-      ],
-    );
-    if (!mounted || !context.mounted) return;
-    switch (action) {
-      case 'clone':
-        // Same repo and tags, right below this card.
-        await _addWatch(index, watch.labels);
-      case 'add':
-        openAddByTags(
-          context,
-          repository: watch.repository,
-          issues: issues,
-          onAdd: (labels) => _addWatch(index, labels),
-        );
-      case 'remove':
-        _removeWatch(index);
-    }
+      null,
+      (label: 'Remove', onSelected: () => _removeWatch(index)),
+    ]);
   }
 
   void _toggleStatus(String status) {
@@ -190,14 +164,27 @@ class _DashboardState extends State<Dashboard> {
   void _openSettings() {
     Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) => SettingsPage(
-          github: widget.github,
-          monitor: widget.monitor,
-          store: widget.store,
-        ),
+        builder: (_) => SettingsPage(settings: widget.settings),
       ),
     );
   }
+
+  void _openWatches() => Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (_) => WatchesPage(
+        github: widget.github,
+        monitor: widget.monitor,
+        store: widget.store,
+      ),
+    ),
+  );
+
+  void _addNewWatch() => openAddWatch(
+    context,
+    github: widget.github,
+    monitor: widget.monitor,
+    store: widget.store,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -218,7 +205,7 @@ class _DashboardState extends State<Dashboard> {
       child: Focus(
         autofocus: true,
         child: ListenableBuilder(
-          listenable: monitor,
+          listenable: Listenable.merge([monitor, widget.settings]),
           builder: (context, _) {
             final repositories = monitor.repositories;
             final repoList = repositories.toList();
@@ -242,8 +229,10 @@ class _DashboardState extends State<Dashboard> {
                 .where((repo) => repo.error != null)
                 .toList();
             final lastRefresh = monitor.lastCompleteRefresh;
-            final intervalLabel =
-                'Refreshes every ${IssueMonitor.interval.inMinutes} min';
+            final intervalLabel = switch (monitor.interval) {
+              null => 'Auto-refresh off',
+              final interval => 'Refreshes every ${interval.inMinutes} min',
+            };
             final localizations = MaterialLocalizations.of(context);
             final labelTime = lastRefresh == null
                 ? '—'
@@ -291,6 +280,7 @@ class _DashboardState extends State<Dashboard> {
                           const SizedBox(width: 6),
                           RefreshControl(
                             nextAutoRefresh: monitor.nextAutoRefresh,
+                            interval: monitor.interval,
                             lastRefresh: monitor.lastCompleteRefresh,
                             refreshing: monitor.refreshing,
                             onRefresh: monitor.refresh,
@@ -315,11 +305,9 @@ class _DashboardState extends State<Dashboard> {
                                     ),
                                     child: Center(
                                       child: OutlinedButton.icon(
-                                        icon: const Icon(
-                                          Icons.settings_outlined,
-                                        ),
-                                        onPressed: _openSettings,
-                                        label: const Text('Set Up Watches'),
+                                        icon: const Icon(Icons.add),
+                                        onPressed: _addNewWatch,
+                                        label: const Text('Add Watch'),
                                       ),
                                     ),
                                   ),
@@ -386,18 +374,18 @@ class _DashboardState extends State<Dashboard> {
                                     };
                               return GestureDetector(
                                 key: ValueKey(cardKey),
-                                onSecondaryTapUp: (details) => _showCardMenu(
-                                  context,
-                                  details.globalPosition,
-                                  index,
-                                  menuIssues,
-                                ),
+                                onSecondaryTap: () =>
+                                    _showCardMenu(context, index, menuIssues),
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(
                                     vertical: 4,
                                   ),
                                   child: IssueCard(
                                     reorderIndex: index,
+                                    cardHeight:
+                                        widget.settings.value.cardHeight,
+                                    showCounts:
+                                        widget.settings.value.showCounts,
                                     repo: repoResult.withLabels(tagFilter),
                                     allIssues: repoIssues,
                                     labelFilter: labelFilter,
@@ -427,6 +415,12 @@ class _DashboardState extends State<Dashboard> {
                                         _setLabels(index, labels),
                                     onAddWatch: (labels) =>
                                         _addWatch(index, labels),
+                                    cardedTags: {
+                                      for (final other in watchList)
+                                        if (other.repoKey == repoKey &&
+                                            other.labels?.length == 1)
+                                          other.labels!.single,
+                                    },
                                     watches: [watch],
                                     hiddenStatuses: hiddenStatuses,
                                     collapsed: _collapsed.contains(cardKey),
@@ -537,22 +531,28 @@ class _DashboardState extends State<Dashboard> {
                               ],
                             ),
                           ),
-                          const SizedBox(width: 12),
-                          Tooltip(
-                            message: 'Watch settings',
-                            child: InkResponse(
-                              onTap: _openSettings,
-                              radius: 18,
-                              child: Padding(
-                                padding: const EdgeInsets.all(2),
-                                child: Icon(
-                                  Icons.settings,
-                                  size: 22,
-                                  color: onFooter,
+                          // Like Sirius' bottom bar: Watches list, Settings.
+                          for (final (icon, tip, onTap) in [
+                            (
+                              Icons.visibility_outlined,
+                              'Watches',
+                              _openWatches,
+                            ),
+                            (Icons.settings, 'Settings', _openSettings),
+                          ]) ...[
+                            const SizedBox(width: 12),
+                            Tooltip(
+                              message: tip,
+                              child: InkResponse(
+                                onTap: onTap,
+                                radius: 18,
+                                child: Padding(
+                                  padding: const EdgeInsets.all(2),
+                                  child: Icon(icon, size: 22, color: onFooter),
                                 ),
                               ),
                             ),
-                          ),
+                          ],
                         ],
                       ),
                     ),

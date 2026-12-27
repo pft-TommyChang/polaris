@@ -91,8 +91,9 @@ class StatusFilterMenu extends StatelessWidget {
             ),
           ),
       ],
-      builder: (context, controller, _) => Tooltip(
-        message: 'Filter statuses',
+      // Described for screen readers only; no hover popup.
+      builder: (context, controller, _) => Semantics(
+        tooltip: 'Filter statuses',
         child: InkWell(
           key: const ValueKey('status-filter'),
           customBorder: const StadiumBorder(),

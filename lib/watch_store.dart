@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'github_issues.dart';
+import 'view_settings.dart';
 
 class WatchStore {
   WatchStore(this.file);
@@ -66,6 +67,21 @@ class WatchStore {
       return {};
     }
   }
+
+  /// Settings page choices; defaults if never saved or unreadable.
+  Future<ViewSettings> loadViewSettings() async {
+    try {
+      final json = (await _readView())['display'];
+      return json is Map
+          ? ViewSettings.fromJson(Map<String, dynamic>.from(json))
+          : const ViewSettings();
+    } on Object {
+      return const ViewSettings();
+    }
+  }
+
+  Future<void> saveViewSettings(ViewSettings settings) =>
+      _updateView('display', settings.toJson());
 
   Future<void> saveHiddenStatuses(Set<String> hidden) =>
       _updateView('hiddenStatuses', hidden.toList()..sort());

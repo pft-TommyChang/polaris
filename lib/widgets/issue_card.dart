@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../github_issues.dart';
 import '../issue_monitor.dart';
-import 'cursor_tooltip.dart';
+import '../view_settings.dart';
 import 'label_filter_page.dart';
 import 'label_pill.dart';
 import 'status_style.dart';
@@ -13,9 +13,6 @@ const _bannerHeight = 38.0;
 
 /// Strip under the header showing the watch's tags.
 const _tagRowHeight = 26.0;
-
-/// Sirius cards are 220 px tall; the tag row comes out of the chart.
-const _chartHeight = 220.0 - 2 * _bannerHeight - _tagRowHeight;
 
 class IssueCard extends StatelessWidget {
   const IssueCard({
@@ -31,13 +28,23 @@ class IssueCard extends StatelessWidget {
     this.labelFilter,
     this.onLabelFilter,
     this.onAddWatch,
+    this.cardedTags = const {},
     this.tagPills,
     this.tagFilter,
     this.onTagTap,
     this.onAllTagsTap,
     this.onTagReset,
     this.reorderIndex,
+    this.cardHeight = ViewSettings.defaultCardHeight,
+    this.showCounts = false,
   });
+
+  /// Whole card height (Settings → Card height); the chart gets what the
+  /// header, tag row and footer leave.
+  final double cardHeight;
+
+  /// Settings → Count: numbers inside each bar segment.
+  final bool showCounts;
 
   /// Already narrowed by [labelFilter]; [allIssues] is the unfiltered list
   /// the label menu is built from.
@@ -46,6 +53,9 @@ class IssueCard extends StatelessWidget {
   final Set<String>? labelFilter;
   final ValueChanged<Set<String>?>? onLabelFilter;
   final AddTagWatch? onAddWatch;
+
+  /// Tags on this repo that already have a single-tag card of their own.
+  final Set<String> cardedTags;
 
   /// Pills on the tag row; `null` shows the collapsed "All tags" pill.
   final List<TagRowPill>? tagPills;
@@ -256,6 +266,7 @@ class IssueCard extends StatelessWidget {
                           selected: labelFilter,
                           onChanged: onChanged,
                           onAddWatch: onAddWatch,
+                          carded: cardedTags,
                         ),
                       },
                       child: const Padding(
@@ -292,7 +303,7 @@ class IssueCard extends StatelessWidget {
               Ink(
                 color: dark ? null : const Color(0xfff1f4f8),
                 child: SizedBox(
-                  height: _chartHeight,
+                  height: cardHeight - 2 * _bannerHeight - _tagRowHeight,
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
                     child: visible.isEmpty
@@ -316,6 +327,7 @@ class IssueCard extends StatelessWidget {
                                     group: group,
                                     maxCount: maxCount,
                                     statusOrder: counts.keys,
+                                    showCounts: showCounts,
                                     onTap: () {
                                       final watch = group.watch;
                                       if (watch.assignee?.isNotEmpty == true) {
@@ -458,12 +470,14 @@ class _MemberBar extends StatefulWidget {
     required this.maxCount,
     required this.statusOrder,
     required this.onTap,
+    this.showCounts = false,
   });
 
   final WatchedIssues group;
   final int maxCount;
   final Iterable<String> statusOrder;
   final VoidCallback onTap;
+  final bool showCounts;
 
   @override
   State<_MemberBar> createState() => _MemberBarState();
@@ -541,8 +555,9 @@ class _MemberBarState extends State<_MemberBar> {
     ].join('\n');
     const labelStyle = TextStyle(fontWeight: FontWeight.w700, fontSize: 11);
 
-    return CursorTooltip(
-      message: tooltip,
+    // Described for screen readers only; no hover popup.
+    return Semantics(
+      tooltip: tooltip,
       child: InkWell(
         onTap: widget.onTap,
         onHover: (hovered) => setState(() => _hovered = hovered),
@@ -584,6 +599,9 @@ class _MemberBarState extends State<_MemberBar> {
                                         )!.withValues(
                                           alpha: group.error == null ? 1 : 0.60,
                                         ),
+                                    child: widget.showCounts
+                                        ? _SegmentCount(segment.count)
+                                        : null,
                                   ),
                                 ),
                             ],
@@ -775,4 +793,30 @@ class _TagPills extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A bar segment's issue count, like Sirius' Count option; left out when
+/// the segment is too short to fit it.
+class _SegmentCount extends StatelessWidget {
+  const _SegmentCount(this.count);
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => constraints.maxHeight < 11
+        ? const SizedBox.shrink()
+        : Center(
+            child: Text(
+              '$count',
+              maxLines: 1,
+              overflow: TextOverflow.clip,
+              style: const TextStyle(
+                color: Colors.white70,
+                fontSize: 10,
+                height: 1,
+              ),
+            ),
+          ),
+  );
 }

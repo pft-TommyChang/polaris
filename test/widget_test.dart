@@ -1,12 +1,16 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:polaris/github_issues.dart';
 import 'package:polaris/issue_monitor.dart';
 import 'package:polaris/main.dart';
+import 'package:polaris/view_settings.dart';
 import 'package:polaris/watch_store.dart';
+import 'package:polaris/widgets/context_menu.dart';
 import 'package:polaris/widgets/refresh_control.dart';
 import 'package:polaris/widgets/status_style.dart';
 
@@ -21,6 +25,7 @@ void main() {
         home: Scaffold(
           body: RefreshControl(
             nextAutoRefresh: due,
+            interval: const Duration(minutes: 10),
             lastRefresh: updated,
             refreshing: false,
             onRefresh: () {},
@@ -403,27 +408,12 @@ void main() {
         find.descendant(of: bar, matching: find.text('AfraTsai')),
         findsOneWidget,
       );
-      final tooltip = find.text('S1: 2 · S3: 1\nTodo: 2 · Review: 1');
-      final initial = tester.getRect(tooltip);
-      expect(initial.left, greaterThan(todo.center.dx));
-      expect(initial.bottom, lessThan(todo.center.dy));
-
-      final moved = todo.center + const Offset(16, 5);
-      await mouse.moveTo(moved);
-      await tester.pump();
-      final movedTooltip = tester.getRect(tooltip);
-      expect(movedTooltip.left - initial.left, closeTo(16, 0.01));
-      expect(movedTooltip.top - initial.top, closeTo(5, 0.01));
-
-      final rightEdge = Offset(tester.getRect(bar).right - 2, moved.dy);
-      await mouse.moveTo(rightEdge);
-      await tester.pump();
-      expect(tester.getRect(tooltip).right, lessThan(rightEdge.dx));
+      // Hovering a bar shows no popup.
+      expect(find.text('S1: 2 · S3: 1\nTodo: 2 · Review: 1'), findsNothing);
 
       await mouse.removePointer();
       await tester.pumpAndSettle();
       expect(segment('Todo'), findsOneWidget);
-      expect(tooltip, findsNothing);
 
       expect(
         find.descendant(of: bar, matching: find.text('All statuses')),
@@ -528,7 +518,9 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await tap(find.byTooltip('Watch settings'));
+    // The bottom bar's + opens Add Watch directly.
+    // The bottom bar's Watches button opens the watch list.
+    await tap(find.byTooltip('Watches'));
     await tap(find.text('Add Watch'));
     await tap(find.text('Repo'));
     await tap(find.text('example/first'));
@@ -567,8 +559,9 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await tap(find.byTooltip('Watch settings'));
-    expect(find.text('GitHub CLI · example-user'), findsOneWidget);
+    // The bottom bar's Watches page lists, edits and deletes watches.
+    await tap(find.byTooltip('Watches'));
+    expect(find.text('example-user'), findsOneWidget);
     await tap(find.text('Add Watch'));
     expect(find.text('Assignee (optional)'), findsNothing);
     expect(find.text('Status (optional)'), findsNothing);
@@ -626,7 +619,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await tap(find.byTooltip('Watch settings'));
+    await tap(find.byTooltip('Watches'));
     await tap(find.text('Add Watch'));
     await tap(find.text('Repo'));
     await tap(find.text('example/first'));
@@ -643,10 +636,11 @@ void main() {
     expect(find.byKey(const ValueKey('example/first~1')), findsOneWidget);
   });
 
-  testWidgets('tag row opens the tag list; right-click adds a repo-tag card', (
+  testWidgets('tag list: + Card adds a repo-tag card; carded tags show ✓', (
     tester,
   ) async {
-    await tester.binding.setSurfaceSize(const Size(420, 900));
+    // As narrow as the real window: + Card buttons must still fit.
+    await tester.binding.setSurfaceSize(const Size(320, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final store = _MemoryStore();
     final monitor = IssueMonitor(
@@ -656,14 +650,22 @@ void main() {
         _issue(3, 'Both', labels: ['bug', 'ai-agent']),
         _issue(4, 'Phone', labels: ['iOS']),
       ]),
-      watches: [const IssueWatch.tagged('example/first')],
+      watches: [
+        const IssueWatch.tagged('example/first'),
+        const IssueWatch.tagged('example/first', {'iOS'}),
+      ],
     );
     await tester.pumpWidget(
       PolarisApp(monitor: monitor, github: _GitHubFixture(), store: store),
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('tag-filter')));
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('example/first~0')),
+        matching: find.byKey(const ValueKey('tag-filter')),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(
       tester.widget<Text>(find.byKey(const ValueKey('label-repo'))).data,
@@ -677,27 +679,47 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('label-toggle-ai-agent')));
     await tester.pump();
-    expect(monitor.watches, [const IssueWatch.tagged('example/first')]);
+    expect(monitor.watches, [
+      const IssueWatch.tagged('example/first'),
+      const IssueWatch.tagged('example/first', {'iOS'}),
+    ]);
+    expect(tester.takeException(), isNull);
 
-    // Right-click adds a card right away, even twice for the same tag.
+    // A tag that already has its own card shows ✓ Card (filled).
+    bool carded(String tag) => tester
+        .widgetList(
+          find.descendant(
+            of: find.byKey(ValueKey('add-card-$tag')),
+            matching: find.byIcon(Icons.check),
+          ),
+        )
+        .isNotEmpty;
+    expect(carded('iOS'), isTrue);
+    expect(carded('ai-agent'), isFalse);
+
+    // No right-click menu any more.
+    await tester.tap(
+      find.byKey(const ValueKey('label-toggle-ai-agent')),
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('New card: first · ai-agent'), findsNothing);
+
+    // + Card adds a card right away, even twice for the same tag.
     for (var i = 0; i < 2; i++) {
-      await tester.tap(
-        find.byKey(const ValueKey('label-toggle-ai-agent')),
-        buttons: kSecondaryButton,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('add-tag-watch')));
+      await tester.tap(find.byKey(const ValueKey('add-card-ai-agent')));
       // Mid-toast: it fades out by itself after two seconds.
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
     }
     expect(find.text('Added card: first · ai-agent'), findsOneWidget);
+    expect(carded('ai-agent'), isTrue);
     await tester.pumpAndSettle();
-    expect(find.text('Added card: first · ai-agent'), findsNothing);
     expect(monitor.watches, [
       const IssueWatch.tagged('example/first'),
       const IssueWatch.tagged('example/first', {'ai-agent'}),
       const IssueWatch.tagged('example/first', {'ai-agent'}),
+      const IssueWatch.tagged('example/first', {'iOS'}),
     ]);
 
     // ✓ applies the draft to the card the page was opened from.
@@ -707,6 +729,7 @@ void main() {
       const IssueWatch.tagged('example/first', {'bug', 'ai-agent'}),
       const IssueWatch.tagged('example/first', {'ai-agent'}),
       const IssueWatch.tagged('example/first', {'ai-agent'}),
+      const IssueWatch.tagged('example/first', {'iOS'}),
     ]);
     expect(store.watches, monitor.watches);
   });
@@ -726,8 +749,14 @@ void main() {
         const IssueWatch.tagged('example/first', {'iOS'}),
       ],
     );
+    final contextMenu = _FakeContextMenu();
     await tester.pumpWidget(
-      PolarisApp(monitor: monitor, github: _GitHubFixture(), store: store),
+      PolarisApp(
+        monitor: monitor,
+        github: _GitHubFixture(),
+        store: store,
+        contextMenu: contextMenu,
+      ),
     );
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('label-filter')), findsNothing);
@@ -738,12 +767,17 @@ void main() {
         buttons: kSecondaryButton,
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(ValueKey(item)));
+      contextMenu.select(item);
       await tester.pumpAndSettle();
     }
 
-    expect(find.byKey(const ValueKey('card-refresh')), findsNothing);
-    await menu('card-clone');
+    // Sirius' order: Clone, Add by tags…, separator, Remove.
+    await tester.tap(
+      find.byKey(const ValueKey('example/first#iOS~0')),
+      buttons: kSecondaryButton,
+    );
+    expect(contextMenu.labels, ['Clone', 'Add by tags…', null, 'Remove']);
+    await menu('Clone');
     expect(monitor.watches, [
       const IssueWatch.tagged('example/first', {'iOS'}),
       const IssueWatch.tagged('example/first', {'iOS'}),
@@ -751,7 +785,7 @@ void main() {
     expect(store.watches, monitor.watches);
     expect(find.byKey(const ValueKey('example/first#iOS~1')), findsOneWidget);
 
-    await menu('card-add-by-tags');
+    await menu('Add by tags…');
     expect(find.text('Add Card'), findsOneWidget);
     final add = find.byKey(const ValueKey('label-apply'));
     expect(tester.widget<IconButton>(add).onPressed, isNull);
@@ -765,7 +799,7 @@ void main() {
       const IssueWatch.tagged('example/first', {'iOS'}),
     ]);
 
-    await menu('card-remove');
+    await menu('Remove');
     expect(monitor.watches, [
       const IssueWatch.tagged('example/first', {'bug'}),
       const IssueWatch.tagged('example/first', {'iOS'}),
@@ -778,11 +812,13 @@ void main() {
       openIssues: (_) async => const IssueSnapshot([]),
       watches: [const IssueWatch.tagged('example/first')],
     );
+    final contextMenu = _FakeContextMenu();
     await tester.pumpWidget(
       PolarisApp(
         monitor: monitor,
         github: _GitHubFixture(),
         store: _MemoryStore(),
+        contextMenu: contextMenu,
       ),
     );
     await tester.pumpAndSettle();
@@ -791,7 +827,7 @@ void main() {
       buttons: kSecondaryButton,
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('card-remove')));
+    contextMenu.select('Remove');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
@@ -917,6 +953,139 @@ void main() {
     await tap(savedCard, 'tag-filter');
     expect(find.text('Tags'), findsOneWidget);
   });
+
+  testWidgets('Settings: refresh time, card height and chart counts', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(420, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final store = _MemoryStore();
+    final monitor = IssueMonitor(
+      openIssues: (_) async => IssueSnapshot([
+        for (var i = 1; i <= 5; i++)
+          _issue(i, 'Issue $i', assignees: ['alice'], labels: ['S1']),
+      ]),
+      watches: [const IssueWatch.tagged('example/first')],
+    );
+    await tester.pumpWidget(
+      PolarisApp(monitor: monitor, github: _GitHubFixture(), store: store),
+    );
+    await tester.pumpAndSettle();
+
+    Future<void> tap(Finder finder) async {
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    final card = find.byKey(const ValueKey('example/first~0'));
+    final defaultHeight = tester.getSize(card).height;
+    // The header count and the bar label already show 5.
+    final fivesBefore = find.text('5').evaluate().length;
+
+    await tap(find.byTooltip('Settings'));
+    expect(find.text('10m'), findsOneWidget);
+    // Like Sirius: an About → Version row, and no Watches section.
+    expect(find.text('Version'), findsOneWidget);
+    expect(find.text('Watches'), findsNothing);
+
+    await tap(find.byKey(const ValueKey('setting-refresh')));
+    await tap(find.byKey(const ValueKey('refresh-30')));
+    expect(monitor.interval, const Duration(minutes: 30));
+    expect(store.viewSettings?.refreshMinutes, 30);
+
+    await tap(find.byKey(const ValueKey('setting-refresh')));
+    await tap(find.byKey(const ValueKey('refresh-0')));
+    expect(monitor.interval, isNull);
+    expect(monitor.nextAutoRefresh, isNull);
+    expect(find.text('Disable'), findsOneWidget);
+
+    await tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('setting-count')),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Switch || widget is CupertinoSwitch,
+        ),
+      ),
+    );
+    expect(store.viewSettings?.showCounts, isTrue);
+
+    // Drag the slider to its right end: the tallest cards.
+    final slider = find.byKey(const ValueKey('setting-card-height'));
+    await tester.drag(slider, const Offset(400, 0));
+    await tester.pumpAndSettle();
+    expect(store.viewSettings?.cardHeight, ViewSettings.maxCardHeight);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Auto-refresh off'), findsOneWidget);
+    expect(
+      tester.getSize(card).height,
+      defaultHeight + ViewSettings.maxCardHeight - 220,
+    );
+    // Count: the S1 segment adds its own 5.
+    expect(find.text('5').evaluate().length, fivesBefore + 1);
+  });
+
+  testWidgets('account row keeps its layout while the account loads', (
+    tester,
+  ) async {
+    final user = Completer<GitHubUser>();
+    final github = _SlowUserGitHub(user.future);
+    final monitor = IssueMonitor(
+      openIssues: (_) async => const IssueSnapshot([]),
+      watches: const [],
+    );
+    await tester.pumpWidget(
+      PolarisApp(monitor: monitor, github: github, store: _MemoryStore()),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Watches'));
+    await tester.pumpAndSettle();
+
+    // Loading: a same-size placeholder where the avatar will go.
+    final placeholder = find.byKey(
+      const ValueKey('account-avatar-placeholder'),
+    );
+    expect(tester.getSize(placeholder), const Size.square(32));
+    final loadingTitle = tester.getTopLeft(find.text('GitHub CLI'));
+
+    user.complete((login: 'example-user', avatarUrl: null));
+    await tester.pumpAndSettle();
+    expect(placeholder, findsNothing);
+    expect(tester.getTopLeft(find.text('example-user')), loadingTitle);
+  });
+
+  testWidgets('top bar filter and refresh show no hover tooltips', (
+    tester,
+  ) async {
+    final monitor = IssueMonitor(
+      openIssues: (_) async =>
+          IssueSnapshot([_issue(1, 'One', status: 'Todo')]),
+      watches: [const IssueWatch.tagged('example/first')],
+    );
+    await tester.pumpWidget(
+      PolarisApp(
+        monitor: monitor,
+        github: _GitHubFixture(),
+        store: _MemoryStore(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    for (final control in [
+      find.byKey(const ValueKey('status-filter')),
+      find.byType(RefreshControl),
+    ]) {
+      expect(
+        find.ancestor(of: control, matching: find.byType(Tooltip)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: control, matching: find.byType(Tooltip)),
+        findsNothing,
+      );
+    }
+  });
 }
 
 class _MemoryStore extends WatchStore {
@@ -935,6 +1104,13 @@ class _MemoryStore extends WatchStore {
   Future<void> saveHiddenStatuses(Set<String> hidden) async {
     hiddenStatuses = {...hidden};
   }
+
+  ViewSettings? viewSettings;
+
+  @override
+  Future<void> saveViewSettings(ViewSettings settings) async {
+    viewSettings = settings;
+  }
 }
 
 class _GitHubFixture extends GitHubIssues {
@@ -947,7 +1123,8 @@ class _GitHubFixture extends GitHubIssues {
   }
 
   @override
-  Future<String> currentLogin() async => 'example-user';
+  Future<GitHubUser> currentUser() async =>
+      (login: 'example-user', avatarUrl: null);
 
   @override
   Future<List<String>> repositories(String input) async => [
@@ -990,3 +1167,25 @@ GitHubIssue _issue(
   ],
   'status': status == null ? null : {'name': status},
 });
+
+class _SlowUserGitHub extends _GitHubFixture {
+  _SlowUserGitHub(this.user);
+
+  final Future<GitHubUser> user;
+
+  @override
+  Future<GitHubUser> currentUser() => user;
+}
+
+/// Stands in for the native right-click menu, which can't open in tests.
+class _FakeContextMenu implements ContextMenu {
+  List<ContextMenuItem?> items = [];
+
+  List<String?> get labels => [for (final item in items) item?.label];
+
+  @override
+  void show(List<ContextMenuItem?> items) => this.items = items;
+
+  void select(String label) =>
+      items.firstWhere((item) => item?.label == label)!.onSelected();
+}

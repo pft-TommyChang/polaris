@@ -18,6 +18,7 @@ void openTagList(
   required Set<String>? selected,
   required ValueChanged<Set<String>?> onChanged,
   AddTagWatch? onAddWatch,
+  Set<String> carded = const {},
 }) {
   Navigator.of(context).push<void>(
     MaterialPageRoute(
@@ -28,6 +29,7 @@ void openTagList(
         selected: selected,
         onChanged: onChanged,
         onAddWatch: onAddWatch,
+        carded: carded,
       ),
     ),
   );
@@ -94,6 +96,7 @@ class LabelFilterPage extends StatefulWidget {
     this.issues,
     this.onAddWatch,
     this.onConfirm,
+    this.carded = const {},
   });
 
   final String repository;
@@ -101,8 +104,12 @@ class LabelFilterPage extends StatefulWidget {
   final Set<String>? selected;
   final ValueChanged<Set<String>?> onChanged;
 
-  /// Enables the right-click "new card" menu on each tag.
+  /// Enables each row's + Card button (a new card for just that tag).
   final AddTagWatch? onAddWatch;
+
+  /// Tags that already have a card of their own on this repo; their button
+  /// shows ✓ Card instead.
+  final Set<String> carded;
 
   /// Add mode: a bottom Add button creates a card from the checked tags.
   final AddTagWatch? onConfirm;
@@ -116,6 +123,7 @@ class LabelFilterPage extends StatefulWidget {
 
 class _LabelFilterPageState extends State<LabelFilterPage> {
   late Set<String>? _selected = widget.selected;
+  late final _carded = {...widget.carded};
   List<TagOption>? _options;
   Object? _error;
 
@@ -216,7 +224,8 @@ class _LabelFilterPageState extends State<LabelFilterPage> {
                 ? null
                 : () => _set(selected == null ? {} : null),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(4, 0, 16, 0),
+              // Checkbox centered over the tag rows' checkboxes.
+              padding: const EdgeInsets.fromLTRB(0, 0, 8, 0),
               child: Row(
                 children: [
                   Checkbox(
@@ -253,12 +262,16 @@ class _LabelFilterPageState extends State<LabelFilterPage> {
                 ),
               ),
               (null, _) => const Center(child: CircularProgressIndicator()),
-              (final options?, _) => ListView.builder(
-                itemCount: options.length,
-                itemBuilder: (context, index) => _tile(
-                  options[index],
-                  selected?.contains(options[index].name) ?? true,
-                  scheme,
+              (final options?, _) => ListTileTheme(
+                // Checkbox close to its tag.
+                horizontalTitleGap: 4,
+                child: ListView.builder(
+                  itemCount: options.length,
+                  itemBuilder: (context, index) => _tile(
+                    options[index],
+                    selected?.contains(options[index].name) ?? true,
+                    scheme,
+                  ),
                 ),
               ),
             },
@@ -268,72 +281,28 @@ class _LabelFilterPageState extends State<LabelFilterPage> {
     );
   }
 
-  /// Right-click menu: start a new card on this repo for the clicked tag,
-  /// or for every checked tag.
-  Future<void> _showAddMenu(Offset position, String label) async {
+  /// The row's + Card button: a new card on this repo for just [label].
+  Future<void> _addCard(String label) async {
     final onAddWatch = widget.onAddWatch;
     if (onAddWatch == null) return;
-    final repoName = widget.repository.split('/').last;
-    final checked = _selected;
-    final overlay =
-        Overlay.of(context).context.findRenderObject()! as RenderBox;
-    final choice = await showMenu<Set<String>>(
-      context: context,
-      position: RelativeRect.fromRect(
-        position & const Size(1, 1),
-        Offset.zero & overlay.size,
-      ),
-      items: [
-        PopupMenuItem(
-          key: const ValueKey('add-tag-watch'),
-          value: {label},
-          child: ListTile(
-            dense: true,
-            leading: const Icon(Icons.add_card_outlined),
-            title: Text(
-              'New card: $repoName · ${label.isEmpty ? 'No labels' : label}',
-            ),
-          ),
-        ),
-        if (checked != null && checked.length > 1)
-          PopupMenuItem(
-            key: const ValueKey('add-checked-watch'),
-            value: {...checked},
-            child: ListTile(
-              dense: true,
-              leading: const Icon(Icons.library_add_outlined),
-              title: Text(
-                'New card: $repoName · ${checked.length} checked tags',
-              ),
-            ),
-          ),
-      ],
-    );
-    if (choice == null || !mounted) return;
     final toast = toaster(context);
-    final error = await onAddWatch(choice);
+    final error = await onAddWatch({label});
+    if (!mounted) return;
+    if (error == null) setState(() => _carded.add(label));
     toast(
       error ??
-          'Added card: $repoName · '
-              '${IssueWatch.tagged(widget.repository, choice).labelsLabel}',
+          'Added card: ${widget.repository.split('/').last} · '
+              '${label.isEmpty ? 'No labels' : label}',
     );
   }
 
   Widget _tile(TagOption option, bool checked, ColorScheme scheme) {
     final label = option.name;
-    return GestureDetector(
-      onSecondaryTapUp: widget.onAddWatch == null
-          ? null
-          : (details) => _showAddMenu(details.globalPosition, label),
-      child: _checkboxTile(option, checked, scheme),
-    );
-  }
-
-  Widget _checkboxTile(TagOption option, bool checked, ColorScheme scheme) {
-    final label = option.name;
     return CheckboxListTile(
       key: ValueKey('label-toggle-$label'),
       dense: true,
+      // Tight left (checkbox → tag) and right margins for narrow windows.
+      contentPadding: const EdgeInsetsDirectional.only(start: 4, end: 8),
       controlAffinity: ListTileControlAffinity.leading,
       value: checked,
       onChanged: (_) => _toggle(label),
@@ -366,13 +335,56 @@ class _LabelFilterPageState extends State<LabelFilterPage> {
           ),
         ],
       ),
-      secondary: option.count == null
-          ? null
-          : Text(
-              '${option.count}',
-              style: TextStyle(color: scheme.onSurfaceVariant),
+      secondary: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (option.count case final count?)
+            Text('$count', style: TextStyle(color: scheme.onSurfaceVariant)),
+          if (widget.onAddWatch != null) ...[
+            const SizedBox(width: 4),
+            _CardButton(
+              key: ValueKey('add-card-$label'),
+              added: _carded.contains(label),
+              onPressed: () => _addCard(label),
             ),
+          ],
+        ],
+      ),
     );
+  }
+}
+
+/// "+Card" on a tag row; "✓Card", filled, once that tag has a card.
+/// Still pressable then: the same repo and tag may get another card.
+class _CardButton extends StatelessWidget {
+  const _CardButton({super.key, required this.added, required this.onPressed});
+
+  final bool added;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    // Sized to its content: small icon right against the label.
+    const style = ButtonStyle(
+      // Standard density: on desktop the default compact density would
+      // shave the 24 px height down.
+      visualDensity: VisualDensity.standard,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      minimumSize: WidgetStatePropertyAll(Size(0, 24)),
+      padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 7)),
+      textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12)),
+    );
+    final child = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(added ? Icons.check : Icons.add, size: 12),
+        const SizedBox(width: 1),
+        const Text('Card'),
+      ],
+    );
+    return added
+        ? FilledButton.tonal(style: style, onPressed: onPressed, child: child)
+        : OutlinedButton(style: style, onPressed: onPressed, child: child);
   }
 }
 

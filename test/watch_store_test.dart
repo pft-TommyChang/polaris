@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:polaris/github_issues.dart';
+import 'package:polaris/view_settings.dart';
 import 'package:polaris/watch_store.dart';
 
 void main() {
@@ -56,5 +57,24 @@ void main() {
       const IssueWatch.tagged('example/a'),
       const IssueWatch.tagged('example/b'),
     ]);
+  });
+
+  test('remembers Settings choices next to the status filter', () async {
+    final directory = await Directory.systemTemp.createTemp('polaris-test-');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File('${directory.path}/watches.json');
+
+    expect(await WatchStore(file).loadViewSettings(), const ViewSettings());
+    await WatchStore(file).saveHiddenStatuses({'Backlog'});
+    const chosen = ViewSettings(
+      refreshMinutes: 0,
+      cardHeight: 300,
+      showCounts: true,
+    );
+    await WatchStore(file).saveViewSettings(chosen);
+
+    expect(await WatchStore(file).loadViewSettings(), chosen);
+    expect(chosen.refreshInterval, isNull);
+    expect(await WatchStore(file).loadHiddenStatuses(), {'Backlog'});
   });
 }
