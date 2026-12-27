@@ -31,6 +31,11 @@ class IssueCard extends StatelessWidget {
     this.labelFilter,
     this.onLabelFilter,
     this.onAddWatch,
+    this.tagPills,
+    this.tagFilter,
+    this.onTagTap,
+    this.onAllTagsTap,
+    this.onTagReset,
     this.reorderIndex,
   });
 
@@ -41,6 +46,22 @@ class IssueCard extends StatelessWidget {
   final Set<String>? labelFilter;
   final ValueChanged<Set<String>?>? onLabelFilter;
   final AddTagWatch? onAddWatch;
+
+  /// Pills on the tag row; `null` shows the collapsed "All tags" pill.
+  final List<TagRowPill>? tagPills;
+
+  /// Tags in effect right now (saved tags minus temporary toggles); GitHub
+  /// links from this card use it. `null` = every issue.
+  final Set<String>? tagFilter;
+
+  /// Temporarily turns one tag on or off (not saved).
+  final ValueChanged<String>? onTagTap;
+
+  /// Expands "All tags" into one pill per tag.
+  final VoidCallback? onAllTagsTap;
+
+  /// Shown as the row's x while temporary changes are active.
+  final VoidCallback? onTagReset;
   final List<IssueWatch> watches;
   final Set<String> hiddenStatuses;
   final bool collapsed;
@@ -79,6 +100,9 @@ class IssueCard extends StatelessWidget {
         ifAbsent: () => 1,
       );
     }
+    // Every GitHub link from this card keeps the card's tags, so GitHub
+    // shows the same issues the card counts.
+    void openGitHub(Uri url) => onOpenGitHub(withLabelQuery(url, tagFilter));
     Uri severityUrl(String severity) {
       final url = IssueWatch(repository).urlWithoutStatuses(hiddenInRepo);
       return url.replace(
@@ -139,8 +163,8 @@ class IssueCard extends StatelessWidget {
                         index: index,
                         child: const MouseRegion(
                           cursor: SystemMouseCursors.grab,
-                          child: Tooltip(
-                            message: 'Drag to reorder',
+                          child: KeyedSubtree(
+                            key: ValueKey('card-drag'),
                             child: Padding(
                               padding: EdgeInsets.fromLTRB(12, 0, 6, 0),
                               child: SizedBox(
@@ -163,8 +187,8 @@ class IssueCard extends StatelessWidget {
                         onTap: () => onOpenGroup(repo.watch, hiddenInRepo),
                         child: Align(
                           alignment: Alignment.centerLeft,
-                          child: Tooltip(
-                            message: 'View $repository issues',
+                          child: KeyedSubtree(
+                            key: const ValueKey('card-title'),
                             child: Text(
                               repo.watch.repoName,
                               maxLines: 1,
@@ -178,10 +202,10 @@ class IssueCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    Tooltip(
-                      message: 'Open on GitHub',
+                    KeyedSubtree(
+                      key: const ValueKey('card-count'),
                       child: InkWell(
-                        onTap: () => onOpenGitHub(
+                        onTap: () => openGitHub(
                           repo.watch.urlWithoutStatuses(hiddenInRepo),
                         ),
                         child: Padding(
@@ -205,40 +229,62 @@ class IssueCard extends StatelessWidget {
                 ),
               ),
             ),
-            // The watch's tags on their own row, so cards on the same repo
-            // can be told apart.
-            // Tapping it opens the same tag list as the filter icon.
+            // Tag row: filter icon opens the saved tag list; tapping a pill
+            // toggles it for now only, and the x undoes those toggles.
             Ink(
-              color: dark ? null : const Color(0xfff1f4f8),
-              child: InkWell(
-                key: const ValueKey('tag-row'),
-                onTap: switch (onLabelFilter) {
-                  null => null,
-                  final onChanged => () => openTagList(
-                    context,
-                    repository: repository,
-                    issues: [
-                      for (final issue in allIssues)
-                        if (!hiddenStatuses.contains(issue.status ?? '')) issue,
-                    ],
-                    selected: labelFilter,
-                    onChanged: onChanged,
-                    onAddWatch: onAddWatch,
-                  ),
-                },
-                child: SizedBox(
-                  height: _tagRowHeight,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: _TagPills(
-                        labels: repo.watch.labels,
-                        issues: allIssues,
-                        dark: dark,
+              // The top bar's color at half its opacity.
+              color: headerBackground.withValues(
+                alpha: headerBackground.a * 0.5,
+              ),
+              child: SizedBox(
+                height: _tagRowHeight,
+                child: Row(
+                  children: [
+                    InkResponse(
+                      key: const ValueKey('tag-filter'),
+                      radius: 14,
+                      onTap: switch (onLabelFilter) {
+                        null => null,
+                        final onChanged => () => openTagList(
+                          context,
+                          repository: repository,
+                          issues: [
+                            for (final issue in allIssues)
+                              if (!hiddenStatuses.contains(issue.status ?? ''))
+                                issue,
+                          ],
+                          selected: labelFilter,
+                          onChanged: onChanged,
+                          onAddWatch: onAddWatch,
+                        ),
+                      },
+                      child: const Padding(
+                        padding: EdgeInsets.fromLTRB(12, 0, 6, 0),
+                        child: Icon(Icons.sell_outlined, size: 13),
                       ),
                     ),
-                  ),
+                    Expanded(
+                      child: _TagPills(
+                        pills: tagPills,
+                        issues: allIssues,
+                        dark: dark,
+                        onTap: onTagTap,
+                        onAllTap: onAllTagsTap,
+                      ),
+                    ),
+                    if (onTagReset case final reset?)
+                      InkResponse(
+                        key: const ValueKey('tag-reset'),
+                        radius: 14,
+                        onTap: reset,
+                        child: const Padding(
+                          padding: EdgeInsets.fromLTRB(6, 0, 12, 0),
+                          child: Icon(Icons.close, size: 13),
+                        ),
+                      )
+                    else
+                      const SizedBox(width: 12),
+                  ],
                 ),
               ),
             ),
@@ -273,7 +319,7 @@ class IssueCard extends StatelessWidget {
                                     onTap: () {
                                       final watch = group.watch;
                                       if (watch.assignee?.isNotEmpty == true) {
-                                        onOpenGitHub(
+                                        openGitHub(
                                           watch.urlWithoutStatuses(
                                             hiddenInRepo,
                                           ),
@@ -327,7 +373,7 @@ class IssueCard extends StatelessWidget {
                                       tooltip:
                                           'Open $severity issues on GitHub',
                                       onTap: () =>
-                                          onOpenGitHub(severityUrl(severity)),
+                                          openGitHub(severityUrl(severity)),
                                     ),
                                 for (final entry in counts.entries)
                                   _Tag(
@@ -336,7 +382,7 @@ class IssueCard extends StatelessWidget {
                                     color: entry.key.colorFor(context),
                                     tooltip:
                                         'Open ${entry.key.statusLabel} on GitHub',
-                                    onTap: () => onOpenGitHub(
+                                    onTap: () => openGitHub(
                                       IssueWatch(
                                         repository,
                                         null,
@@ -350,9 +396,6 @@ class IssueCard extends StatelessWidget {
                         ),
                       ),
                       IconButton(
-                        tooltip: collapsed
-                            ? 'Expand member chart'
-                            : 'Collapse member chart',
                         onPressed: onCollapse,
                         constraints: const BoxConstraints.tightFor(
                           width: 20,
@@ -624,8 +667,9 @@ class _Tag extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 2),
-      child: Tooltip(
-        message: tooltip,
+      // Described for screen readers only; no hover popup.
+      child: Semantics(
+        tooltip: tooltip,
         child: Semantics(
           button: true,
           child: InkWell(
@@ -657,48 +701,76 @@ class _Tag extends StatelessWidget {
   }
 }
 
-/// One line of tag pills; "All tags" when the watch has none set.
-/// Overflowing pills scroll sideways instead of wrapping.
+/// One tag on the row and whether it currently counts.
+typedef TagRowPill = ({String name, bool enabled});
+
+/// One line of tag pills; a single "All tags" pill when [pills] is null.
+/// Turned-off pills are dimmed. Overflowing pills scroll sideways.
 class _TagPills extends StatelessWidget {
   const _TagPills({
-    required this.labels,
+    required this.pills,
     required this.issues,
     required this.dark,
+    required this.onTap,
+    required this.onAllTap,
   });
 
-  final Set<String>? labels;
+  final List<TagRowPill>? pills;
   final List<GitHubIssue> issues;
   final bool dark;
+  final ValueChanged<String>? onTap;
+  final VoidCallback? onAllTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = <String, String>{
       for (final issue in issues) ...issue.labelColors,
     };
-    final names = switch (labels) {
-      null => const ['All tags'],
-      final labels when labels.isEmpty => const ['No tags'],
-      final labels =>
-        labels.toList()..sort((a, b) {
-          // "No labels" ('') last, the rest alphabetically.
-          if (a.isEmpty != b.isEmpty) return a.isEmpty ? 1 : -1;
-          return a.toLowerCase().compareTo(b.toLowerCase());
-        }),
-    };
+    Widget pill(
+      String label,
+      String? hex,
+      bool enabled,
+      VoidCallback? tap,
+      Key key,
+    ) => Padding(
+      padding: const EdgeInsets.only(right: 4),
+      child: GestureDetector(
+        key: key,
+        onTap: tap,
+        child: MouseRegion(
+          cursor: tap == null ? MouseCursor.defer : SystemMouseCursors.click,
+          child: Opacity(
+            opacity: enabled ? 1 : 0.35,
+            child: LabelPill(name: label, hex: hex, dark: dark, fontSize: 10),
+          ),
+        ),
+      ),
+    );
+
+    final pills = this.pills;
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
         children: [
-          for (final name in names)
-            Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: LabelPill(
-                name: name.isEmpty ? 'No labels' : name,
-                hex: labels == null || name.isEmpty ? null : colors[name],
-                dark: dark,
-                fontSize: 11,
+          if (pills == null)
+            pill(
+              'All tags',
+              null,
+              true,
+              onAllTap,
+              const ValueKey('tag-pill-all'),
+            )
+          else if (pills.isEmpty)
+            pill('No tags', null, true, null, const ValueKey('tag-pill-none'))
+          else
+            for (final (:name, :enabled) in pills)
+              pill(
+                name.isEmpty ? 'No labels' : name,
+                name.isEmpty ? null : colors[name],
+                enabled,
+                onTap == null ? null : () => onTap!(name),
+                ValueKey('tag-pill-$name'),
               ),
-            ),
         ],
       ),
     );

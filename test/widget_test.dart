@@ -269,7 +269,7 @@ void main() {
       // The count opens GitHub; the name opens the repo's in-app list.
       await tester.tap(
         find.descendant(
-          of: find.byTooltip('Open on GitHub').first,
+          of: find.byKey(const ValueKey('card-count')).first,
           matching: find.text('1'),
         ),
       );
@@ -576,9 +576,9 @@ void main() {
     await tap(find.text('example/first'));
     expect(find.text('All tags'), findsOneWidget);
     await tap(find.text('Tags'));
-    await tap(find.byKey(const ValueKey('label-clear')));
+    await tap(find.byKey(const ValueKey('label-all')));
     await tap(find.byKey(const ValueKey('label-toggle-bug')));
-    await tester.pageBack();
+    await tap(find.byKey(const ValueKey('label-apply')));
     await tester.pumpAndSettle();
     expect(find.text('bug'), findsOneWidget);
     await tap(find.text('Save'));
@@ -663,67 +663,68 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('tag-row')));
+    await tester.tap(find.byKey(const ValueKey('tag-filter')));
     await tester.pumpAndSettle();
-    expect(find.text('Showing 4 of 4 issues'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('label-repo'))).data,
+      'first',
+    );
 
-    // Several toggles in one visit must all reach the card's watch.
-    await tester.tap(find.byKey(const ValueKey('label-clear')));
+    // Toggles are a draft until ✓.
+    await tester.tap(find.byKey(const ValueKey('label-all')));
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('label-toggle-bug')));
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('label-toggle-ai-agent')));
     await tester.pump();
+    expect(monitor.watches, [const IssueWatch.tagged('example/first')]);
+
+    // Right-click adds a card right away, even twice for the same tag.
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(
+        find.byKey(const ValueKey('label-toggle-ai-agent')),
+        buttons: kSecondaryButton,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('add-tag-watch')));
+      // Mid-toast: it fades out by itself after two seconds.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    expect(find.text('Added card: first · ai-agent'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('Added card: first · ai-agent'), findsNothing);
     expect(monitor.watches, [
-      const IssueWatch.tagged('example/first', {'bug', 'ai-agent'}),
+      const IssueWatch.tagged('example/first'),
+      const IssueWatch.tagged('example/first', {'ai-agent'}),
+      const IssueWatch.tagged('example/first', {'ai-agent'}),
     ]);
 
-    await tester.tap(
-      find.byKey(const ValueKey('label-toggle-ai-agent')),
-      buttons: kSecondaryButton,
-    );
+    // ✓ applies the draft to the card the page was opened from.
+    await tester.tap(find.byKey(const ValueKey('label-apply')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('add-tag-watch')));
-    await tester.pumpAndSettle();
-
     expect(monitor.watches, [
       const IssueWatch.tagged('example/first', {'bug', 'ai-agent'}),
+      const IssueWatch.tagged('example/first', {'ai-agent'}),
       const IssueWatch.tagged('example/first', {'ai-agent'}),
     ]);
     expect(store.watches, monitor.watches);
-    expect(find.text('Added card: first · ai-agent'), findsOneWidget);
-
-    // The same combination again is allowed too.
-    await tester.tap(
-      find.byKey(const ValueKey('label-toggle-ai-agent')),
-      buttons: kSecondaryButton,
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('add-tag-watch')));
-    await tester.pumpAndSettle();
-    expect(monitor.watches, [
-      const IssueWatch.tagged('example/first', {'bug', 'ai-agent'}),
-      const IssueWatch.tagged('example/first', {'ai-agent'}),
-      const IssueWatch.tagged('example/first', {'ai-agent'}),
-    ]);
   });
 
-  testWidgets('card right-click menu refreshes, adds by tags and removes', (
+  testWidgets('card right-click menu clones, adds by tags and removes', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(420, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final store = _MemoryStore();
-    var fetches = 0;
     final monitor = IssueMonitor(
-      openIssues: (_) async {
-        fetches++;
-        return IssueSnapshot([
-          _issue(1, 'Bug', labels: ['bug']),
-          _issue(2, 'Phone', labels: ['iOS']),
-        ]);
-      },
-      watches: [const IssueWatch.tagged('example/first')],
+      openIssues: (_) async => IssueSnapshot([
+        _issue(1, 'Bug', labels: ['bug']),
+        _issue(2, 'Phone', labels: ['iOS']),
+      ]),
+      watches: [
+        const IssueWatch.tagged('example/first', {'iOS'}),
+      ],
     );
     await tester.pumpWidget(
       PolarisApp(monitor: monitor, github: _GitHubFixture(), store: store),
@@ -733,7 +734,7 @@ void main() {
 
     Future<void> menu(String item) async {
       await tester.tap(
-        find.byKey(const ValueKey('example/first~0')),
+        find.byKey(const ValueKey('example/first#iOS~0')),
         buttons: kSecondaryButton,
       );
       await tester.pumpAndSettle();
@@ -741,34 +742,180 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    final before = fetches;
-    await menu('card-refresh');
-    expect(fetches, before + 1);
+    expect(find.byKey(const ValueKey('card-refresh')), findsNothing);
+    await menu('card-clone');
+    expect(monitor.watches, [
+      const IssueWatch.tagged('example/first', {'iOS'}),
+      const IssueWatch.tagged('example/first', {'iOS'}),
+    ]);
+    expect(store.watches, monitor.watches);
+    expect(find.byKey(const ValueKey('example/first#iOS~1')), findsOneWidget);
 
     await menu('card-add-by-tags');
     expect(find.text('Add Card'), findsOneWidget);
-    final add = find.byKey(const ValueKey('add-card-confirm'));
-    expect(tester.widget<ButtonStyleButton>(add).onPressed, isNull);
+    final add = find.byKey(const ValueKey('label-apply'));
+    expect(tester.widget<IconButton>(add).onPressed, isNull);
     await tester.tap(find.byKey(const ValueKey('label-toggle-bug')));
     await tester.pump();
     await tester.tap(add);
     await tester.pumpAndSettle();
     expect(monitor.watches, [
-      const IssueWatch.tagged('example/first'),
+      const IssueWatch.tagged('example/first', {'iOS'}),
       const IssueWatch.tagged('example/first', {'bug'}),
+      const IssueWatch.tagged('example/first', {'iOS'}),
     ]);
 
     await menu('card-remove');
     expect(monitor.watches, [
       const IssueWatch.tagged('example/first', {'bug'}),
+      const IssueWatch.tagged('example/first', {'iOS'}),
     ]);
     expect(store.watches, monitor.watches);
-    await tester.tap(find.text('Undo'));
+  });
+
+  testWidgets('Remove shows a toast that fades out by itself', (tester) async {
+    final monitor = IssueMonitor(
+      openIssues: (_) async => const IssueSnapshot([]),
+      watches: [const IssueWatch.tagged('example/first')],
+    );
+    await tester.pumpWidget(
+      PolarisApp(
+        monitor: monitor,
+        github: _GitHubFixture(),
+        store: _MemoryStore(),
+      ),
+    );
     await tester.pumpAndSettle();
-    expect(monitor.watches, [
-      const IssueWatch.tagged('example/first'),
-      const IssueWatch.tagged('example/first', {'bug'}),
-    ]);
+    await tester.tap(
+      find.byKey(const ValueKey('example/first~0')),
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('card-remove')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('Removed first · All tags'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(find.text('Undo'), findsNothing);
+
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('Removed first · All tags'), findsNothing);
+  });
+
+  testWidgets("a tagged card's member bar opens GitHub with its tags", (
+    tester,
+  ) async {
+    final github = _GitHubFixture();
+    final monitor = IssueMonitor(
+      openIssues: (_) async => IssueSnapshot([
+        _issue(
+          1,
+          'Credit',
+          assignees: ['pft-AfraTsai'],
+          labels: ['ai-agent-credit'],
+        ),
+        _issue(2, 'Other', assignees: ['pft-AfraTsai'], labels: ['bug']),
+      ]),
+      watches: [
+        const IssueWatch.tagged('example/first', {'ai-agent-credit'}),
+      ],
+    );
+    await tester.pumpWidget(
+      PolarisApp(monitor: monitor, github: github, store: _MemoryStore()),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.textContaining('AfraTsai'));
+    await tester.pumpAndSettle();
+    expect(
+      github.openedUrls.single.queryParameters['q'],
+      'is:issue is:open assignee:pft-AfraTsai label:"ai-agent-credit"',
+    );
+  });
+
+  testWidgets('tag pills toggle for now only; x resets; icon opens the list', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(420, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final github = _GitHubFixture();
+    final store = _MemoryStore();
+    const all = IssueWatch.tagged('example/first');
+    const saved = IssueWatch.tagged('example/first', {'bug', 'iOS'});
+    final monitor = IssueMonitor(
+      openIssues: (_) async => IssueSnapshot([
+        _issue(1, 'Bug', labels: ['bug']),
+        _issue(2, 'Phone', labels: ['iOS']),
+        _issue(3, 'Plain'),
+      ]),
+      watches: [all, saved],
+    );
+    await tester.pumpWidget(
+      PolarisApp(monitor: monitor, github: github, store: store),
+    );
+    await tester.pumpAndSettle();
+
+    Finder inCard(String card, Finder finder) =>
+        find.descendant(of: find.byKey(ValueKey(card)), matching: finder);
+    String count(String card) => tester
+        .widget<Text>(
+          inCard(
+            card,
+            find.descendant(
+              of: find.byKey(const ValueKey('card-count')),
+              matching: find.byType(Text),
+            ),
+          ),
+        )
+        .data!;
+    Future<void> tap(String card, String key) async {
+      await tester.tap(inCard(card, find.byKey(ValueKey(key))));
+      await tester.pumpAndSettle();
+    }
+
+    const allCard = 'example/first~0';
+    const savedCard = 'example/first#bug,iOS~0';
+    expect(count(allCard), '3');
+    expect(
+      inCard(allCard, find.byKey(const ValueKey('tag-reset'))),
+      findsNothing,
+    );
+
+    // "All tags" expands into one pill per tag, counting the same.
+    await tap(allCard, 'tag-pill-all');
+    expect(inCard(allCard, find.text('bug')), findsOneWidget);
+    expect(inCard(allCard, find.text('No labels')), findsOneWidget);
+    expect(count(allCard), '3');
+
+    // Turning bug off is temporary: counts and links change, saves don't.
+    await tap(allCard, 'tag-pill-bug');
+    expect(count(allCard), '2');
+    await tap(allCard, 'card-count');
+    expect(
+      github.openedUrls.last.queryParameters['q'],
+      'is:issue is:open (label:"iOS" OR no:label)',
+    );
+    expect(monitor.watches, [all, saved]);
+    expect(store.watches, isEmpty);
+
+    await tap(allCard, 'tag-reset');
+    expect(count(allCard), '3');
+    expect(
+      inCard(allCard, find.byKey(const ValueKey('tag-pill-all'))),
+      findsOneWidget,
+    );
+
+    // Saved tags toggle the same way.
+    expect(count(savedCard), '2');
+    await tap(savedCard, 'tag-pill-iOS');
+    expect(count(savedCard), '1');
+    await tap(savedCard, 'tag-reset');
+    expect(count(savedCard), '2');
+
+    // Only the filter icon opens the tag list.
+    await tap(savedCard, 'tag-filter');
+    expect(find.text('Tags'), findsOneWidget);
   });
 }
 

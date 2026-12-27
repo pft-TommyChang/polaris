@@ -39,7 +39,11 @@ class IssueListPage extends StatelessWidget {
   /// GitHub search for the page; spans every repo when there are several.
   Uri get _searchUrl {
     if (watches.length == 1) {
-      return watches.single.urlWithoutStatuses(hiddenStatuses);
+      final watch = watches.single;
+      return withLabelQuery(
+        watch.urlWithoutStatuses(hiddenStatuses),
+        labelFilters[watch.repoKey],
+      );
     }
     return Uri.https('github.com', '/issues', {
       'q': [

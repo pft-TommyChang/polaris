@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../github_issues.dart';
+import 'toast.dart';
 
 Future<void> openGitHubLink(
   BuildContext context,
@@ -9,8 +10,6 @@ Future<void> openGitHubLink(
 ) async {
   final opened = await github.openInBrowser(url);
   if (!opened && context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Unable to open GitHub in the browser.')),
-    );
+    showToast(context, 'Unable to open GitHub in the browser.');
   }
 }

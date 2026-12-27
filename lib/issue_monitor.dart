@@ -120,13 +120,6 @@ class IssueMonitor extends ChangeNotifier {
     return reordered;
   }
 
-  /// Refreshes only the repo behind [repoKey] (a card's Refresh menu item).
-  Future<void> refreshRepo(String repoKey) {
-    final repo = _repositories[repoKey];
-    if (repo == null) return Future.value();
-    return _refresh([repo], complete: _repositories.length == 1);
-  }
-
   /// Issues for one watch card: its repo's issues narrowed to its tags.
   WatchedIssues cardFor(IssueWatch watch) {
     final repo = _repositories[watch.repoKey];

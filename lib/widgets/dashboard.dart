@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -13,6 +11,7 @@ import 'label_filter_page.dart';
 import 'refresh_control.dart';
 import 'settings_page.dart';
 import 'status_style.dart';
+import 'toast.dart';
 
 class Dashboard extends StatefulWidget {
   const Dashboard({
@@ -35,6 +34,19 @@ class Dashboard extends StatefulWidget {
 class _DashboardState extends State<Dashboard> {
   late final _hiddenStatuses = {...widget.hiddenStatuses};
   final _collapsed = <String>{};
+
+  /// Temporary, unsaved tag toggles per card: whether "All tags" was
+  /// expanded into pills, and which tags are switched off. Cleared by the
+  /// tag row's x, or when the card's saved tags change.
+  final _tagViews = <String, ({bool expanded, Set<String> off})>{};
+
+  void _toggleTag(String cardKey, String tag) => setState(() {
+    final view = _tagViews[cardKey] ?? (expanded: false, off: <String>{});
+    final off = {...view.off};
+    if (!off.remove(tag)) off.add(tag);
+    _tagViews[cardKey] = (expanded: view.expanded, off: off);
+    if (!view.expanded && off.isEmpty) _tagViews.remove(cardKey);
+  });
 
   /// Tags shown per repo on the all-issues page: the union of the repo's
   /// watches, or every issue when any of them watches All tags.
@@ -78,42 +90,23 @@ class _DashboardState extends State<Dashboard> {
     _save(watches, 'Unable to save the watch tags.');
   }
 
-  /// Removes card [index], with Undo.
+  /// Removes card [index].
   void _removeWatch(int index) {
     final current = widget.monitor.watches;
     if (index >= current.length) return;
     final removed = current[index];
     _save(List.of(current)..removeAt(index), 'Unable to remove the card.');
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text('Removed ${removed.repoName} · ${removed.labelsLabel}'),
-          action: SnackBarAction(
-            label: 'Undo',
-            onPressed: () {
-              final now = widget.monitor.watches;
-              _save(
-                List.of(now)..insert(index.clamp(0, now.length), removed),
-                'Unable to restore the card.',
-              );
-            },
-          ),
-        ),
-      );
+    showToast(context, 'Removed ${removed.repoName} · ${removed.labelsLabel}');
   }
 
   void _save(List<IssueWatch> watches, String error) {
     widget.monitor.replaceWatches(watches);
     widget.store.save(watches).catchError((Object _) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(error)));
+      if (mounted) showToast(context, error);
     });
   }
 
-  /// Sirius-style card context menu: Refresh, Add by tags, Remove.
+  /// Sirius-style card context menu: Clone, Add by tags, Remove.
   Future<void> _showCardMenu(
     BuildContext context,
     Offset position,
@@ -131,12 +124,12 @@ class _DashboardState extends State<Dashboard> {
       ),
       items: const [
         PopupMenuItem(
-          key: ValueKey('card-refresh'),
-          value: 'refresh',
+          key: ValueKey('card-clone'),
+          value: 'clone',
           child: ListTile(
             dense: true,
-            leading: Icon(Icons.refresh),
-            title: Text('Refresh'),
+            leading: Icon(Icons.copy_all_outlined),
+            title: Text('Clone'),
           ),
         ),
         PopupMenuItem(
@@ -162,8 +155,9 @@ class _DashboardState extends State<Dashboard> {
     );
     if (!mounted || !context.mounted) return;
     switch (action) {
-      case 'refresh':
-        unawaited(widget.monitor.refreshRepo(watch.repoKey));
+      case 'clone':
+        // Same repo and tags, right below this card.
+        await _addWatch(index, watch.labels);
       case 'add':
         openAddByTags(
           context,
@@ -189,10 +183,7 @@ class _DashboardState extends State<Dashboard> {
     try {
       await widget.store.save(watches);
     } on Exception {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Unable to save the new card order.')),
-      );
+      if (mounted) showToast(context, 'Unable to save the new card order.');
     }
   }
 
@@ -232,6 +223,18 @@ class _DashboardState extends State<Dashboard> {
             final repositories = monitor.repositories;
             final repoList = repositories.toList();
             final watchList = monitor.watches;
+            // Identical watches are allowed; number them so each card keeps
+            // its own key.
+            final cardKeys = <String>[];
+            for (final (index, watch) in watchList.indexed) {
+              final repeat = watchList
+                  .take(index)
+                  .where((other) => other == watch)
+                  .length;
+              cardKeys.add('${watch.cardKey}~$repeat');
+            }
+            // Temporary tag toggles end with their card.
+            _tagViews.removeWhere((key, _) => !cardKeys.contains(key));
             final statuses = monitor.statuses;
             final hiddenStatuses = _hiddenStatuses.intersection(statuses);
             final total = monitor.countFor();
@@ -336,16 +339,11 @@ class _DashboardState extends State<Dashboard> {
                             itemBuilder: (context, index) {
                               final watch = watchList[index];
                               final repoKey = watch.repoKey;
-                              // Identical watches are allowed; number them
-                              // so each card keeps its own key.
-                              final repeat = watchList
-                                  .take(index)
-                                  .where((other) => other == watch)
-                                  .length;
-                              final cardKey = '${watch.cardKey}~$repeat';
+                              final cardKey = cardKeys[index];
                               final labelFilter = watch.labels;
+                              final repoResult = monitor.resultFor(watch);
                               final repoIssues =
-                                  monitor.resultFor(watch).snapshot?.issues ??
+                                  repoResult.snapshot?.issues ??
                                   const <GitHubIssue>[];
                               final menuIssues = [
                                 for (final issue in repoIssues)
@@ -354,6 +352,38 @@ class _DashboardState extends State<Dashboard> {
                                   ))
                                     issue,
                               ];
+                              // Pills on the tag row: the saved tags, or
+                              // every tag once "All tags" is expanded.
+                              final view = _tagViews[cardKey];
+                              final off = view?.off ?? const <String>{};
+                              final names = switch (labelFilter) {
+                                final saved? =>
+                                  saved.toList()..sort(
+                                    (a, b) => a.isEmpty != b.isEmpty
+                                        ? (a.isEmpty ? 1 : -1)
+                                        : a.toLowerCase().compareTo(
+                                            b.toLowerCase(),
+                                          ),
+                                  ),
+                                null when view?.expanded == true => [
+                                  for (final option in tagOptionsFor(
+                                    menuIssues,
+                                  ))
+                                    option.name,
+                                ],
+                                null => null,
+                              };
+                              // All tags with nothing switched off stays
+                              // "every issue", so new and unlabeled issues
+                              // keep counting.
+                              final tagFilter =
+                                  names == null ||
+                                      (labelFilter == null && off.isEmpty)
+                                  ? labelFilter
+                                  : {
+                                      for (final name in names)
+                                        if (!off.contains(name)) name,
+                                    };
                               return GestureDetector(
                                 key: ValueKey(cardKey),
                                 onSecondaryTapUp: (details) => _showCardMenu(
@@ -368,9 +398,31 @@ class _DashboardState extends State<Dashboard> {
                                   ),
                                   child: IssueCard(
                                     reorderIndex: index,
-                                    repo: monitor.cardFor(watch),
+                                    repo: repoResult.withLabels(tagFilter),
                                     allIssues: repoIssues,
                                     labelFilter: labelFilter,
+                                    tagFilter: tagFilter,
+                                    tagPills: names == null
+                                        ? null
+                                        : [
+                                            for (final name in names)
+                                              (
+                                                name: name,
+                                                enabled: !off.contains(name),
+                                              ),
+                                          ],
+                                    onTagTap: (tag) => _toggleTag(cardKey, tag),
+                                    onAllTagsTap: () => setState(
+                                      () => _tagViews[cardKey] = (
+                                        expanded: true,
+                                        off: <String>{},
+                                      ),
+                                    ),
+                                    onTagReset: view == null
+                                        ? null
+                                        : () => setState(
+                                            () => _tagViews.remove(cardKey),
+                                          ),
                                     onLabelFilter: (labels) =>
                                         _setLabels(index, labels),
                                     onAddWatch: (labels) =>
@@ -397,7 +449,7 @@ class _DashboardState extends State<Dashboard> {
                                               watch: watch,
                                               hiddenStatuses: hidden,
                                               labelFilters: {
-                                                repoKey: ?labelFilter,
+                                                repoKey: ?tagFilter,
                                               },
                                             ),
                                           ),

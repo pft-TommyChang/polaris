@@ -123,6 +123,35 @@ class IssueWatch {
 
 const issueWatches = [IssueWatch.tagged(defaultRepository)];
 
+/// GitHub search terms keeping issues with any of [labels], matching
+/// [IssueSnapshot.withLabels]: `label:"a","b"` is an OR list and `''`
+/// means `no:label`. `null` (All tags) adds nothing.
+String? labelQuery(Set<String>? labels) {
+  if (labels == null) return null;
+  final named = (labels.where((label) => label.isNotEmpty).toList()..sort())
+      .map(jsonEncode)
+      .join(',');
+  final unlabeled = labels.contains('');
+  return switch ((named.isEmpty, unlabeled)) {
+    (true, true) => 'no:label',
+    (true, false) => null,
+    (false, false) => 'label:$named',
+    (false, true) => '(label:$named OR no:label)',
+  };
+}
+
+/// [url] (a GitHub issue search) narrowed to [labels]; see [labelQuery].
+Uri withLabelQuery(Uri url, Set<String>? labels) {
+  final terms = labelQuery(labels);
+  if (terms == null) return url;
+  return url.replace(
+    queryParameters: {
+      ...url.queryParameters,
+      'q': '${url.queryParameters['q'] ?? ''} $terms'.trim(),
+    },
+  );
+}
+
 /// A repo label: name and GitHub hex color (no `#`).
 typedef RepoLabel = ({String name, String? color});
 

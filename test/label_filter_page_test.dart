@@ -50,7 +50,18 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('Showing 3 of 3 issues'), findsOneWidget);
+    // The select-all checkbox: true = every tag, null = some, false = none.
+    bool? allState() => tester
+        .widget<Checkbox>(
+          find.descendant(
+            of: find.byKey(const ValueKey('label-all')),
+            matching: find.byType(Checkbox),
+          ),
+        )
+        .value;
+    expect(find.text('repo'), findsOneWidget);
+    expect(find.textContaining('Showing'), findsNothing);
+    expect(allState(), isTrue);
     final count = tester.getRect(
       find.descendant(
         of: find.byKey(const ValueKey('label-toggle-$long')),
@@ -59,19 +70,39 @@ void main() {
     );
     expect(count.right, lessThanOrEqualTo(320));
 
-    await tester.tap(find.byKey(const ValueKey('label-clear')));
+    // Changes are a draft until ✓; nothing is reported yet.
+    await tester.tap(find.byKey(const ValueKey('label-all')));
     await tester.pump();
-    expect(changes.last, isEmpty);
-    expect(find.text('Showing 0 of 3 issues'), findsOneWidget);
+    expect(allState(), isFalse);
+    final apply = find.byKey(const ValueKey('label-apply'));
+    expect(tester.widget<IconButton>(apply).onPressed, isNull);
 
     await tester.tap(find.byKey(const ValueKey('label-toggle-bug')));
     await tester.pump();
-    expect(changes.last, {'bug'});
-    expect(find.text('Showing 2 of 3 issues'), findsOneWidget);
+    expect(allState(), isNull);
 
-    await tester.tap(find.byKey(const ValueKey('label-select-all')));
+    // A partial selection: the all-checkbox selects everything again.
+    await tester.tap(find.byKey(const ValueKey('label-all')));
     await tester.pump();
-    expect(changes.last, isNull);
-    expect(find.text('Showing 3 of 3 issues'), findsOneWidget);
+    expect(allState(), isTrue);
+    await tester.tap(find.byKey(const ValueKey('label-toggle-$long')));
+    await tester.pump();
+    expect(changes, isEmpty);
+
+    await tester.tap(apply);
+    await tester.pumpAndSettle();
+    expect(changes, [
+      {'bug', ''},
+    ]);
+    expect(find.text('open'), findsOneWidget);
+
+    // Back discards the draft.
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('label-all')));
+    await tester.pump();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(changes, hasLength(1));
   });
 }

@@ -37,4 +37,19 @@ void main() {
   test('reads label colors', () {
     expect(snapshot.issues.first.labelColors.values, everyElement('d73a4a'));
   });
+
+  test('labelQuery matches withLabels on GitHub', () {
+    expect(labelQuery(null), isNull);
+    expect(labelQuery({'bug'}), 'label:"bug"');
+    expect(labelQuery({'iOS', 'ai agent'}), 'label:"ai agent","iOS"');
+    expect(labelQuery({''}), 'no:label');
+    expect(labelQuery({'bug', ''}), '(label:"bug" OR no:label)');
+    expect(
+      withLabelQuery(
+        Uri.https('github.com', '/o/r/issues', {'q': 'is:issue is:open'}),
+        {'bug'},
+      ).queryParameters['q'],
+      'is:issue is:open label:"bug"',
+    );
+  });
 }

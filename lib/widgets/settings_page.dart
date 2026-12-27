@@ -4,6 +4,7 @@ import '../github_issues.dart';
 import '../issue_monitor.dart';
 import '../watch_store.dart';
 import 'watch_editor.dart';
+import 'toast.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
@@ -49,11 +50,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _delete(IssueWatch watch) async {
     final error = await _save(_watches..remove(watch));
-    if (mounted && error != null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(error)));
-    }
+    if (mounted && error != null) showToast(context, error);
   }
 
   Future<String?> _save(List<IssueWatch> watches) async {

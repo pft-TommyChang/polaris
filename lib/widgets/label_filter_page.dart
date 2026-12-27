@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../github_issues.dart';
+import 'toast.dart';
 
 /// One row on [LabelFilterPage]. `''` is the "No labels" entry.
 typedef TagOption = ({String name, String? color, int? count});
@@ -142,12 +143,27 @@ class _LabelFilterPageState extends State<LabelFilterPage> {
 
   Set<String> get _all => {for (final option in _options!) option.name};
 
+  /// Changes the draft only; nothing is reported until Apply.
   void _set(Set<String>? selected) {
     final next = selected == null || _all.every(selected.contains)
         ? null
         : selected;
     setState(() => _selected = next);
-    widget.onChanged(next);
+  }
+
+  /// The ✓ button: hands the checked tags to [LabelFilterPage.onChanged]
+  /// (or creates the card in add mode) and closes the page.
+  Future<void> _apply() async {
+    final selected = _selected;
+    final toast = toaster(context);
+    Navigator.of(context).pop();
+    final onConfirm = widget.onConfirm;
+    if (onConfirm == null) {
+      widget.onChanged(selected);
+      return;
+    }
+    final error = await onConfirm(selected);
+    if (error != null) toast(error);
   }
 
   void _toggle(String label) {
@@ -161,91 +177,65 @@ class _LabelFilterPageState extends State<LabelFilterPage> {
     final scheme = Theme.of(context).colorScheme;
     final selected = _selected;
     final options = _options;
-    final issues = widget.issues;
 
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.onConfirm == null ? 'Tags' : 'Add Card'),
         actions: [
-          TextButton(
-            key: const ValueKey('label-select-all'),
-            onPressed: options == null || selected == null
-                ? null
-                : () => _set(null),
-            child: const Text('Select all'),
-          ),
-          TextButton(
-            key: const ValueKey('label-clear'),
+          IconButton(
+            key: const ValueKey('label-apply'),
+            tooltip: widget.onConfirm == null ? 'Apply' : 'Add card',
+            icon: const Icon(Icons.check),
+            // A watch on no tags would always be empty.
             onPressed: options == null || selected?.isEmpty == true
                 ? null
-                : () => _set({}),
-            child: const Text('Clear'),
+                : _apply,
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 4),
         ],
       ),
-      bottomNavigationBar: switch (widget.onConfirm) {
-        null => null,
-        final onConfirm => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: FilledButton.icon(
-              key: const ValueKey('add-card-confirm'),
-              icon: const Icon(Icons.add),
-              label: Text(
-                'Add ${widget.repository.split('/').last} · '
-                '${IssueWatch.tagged(widget.repository, selected).labelsLabel}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              // A card on no tags would always be empty.
-              onPressed: options == null || selected?.isEmpty == true
-                  ? null
-                  : () async {
-                      final messenger = ScaffoldMessenger.of(context);
-                      Navigator.of(context).pop();
-                      final error = await onConfirm(selected);
-                      if (error != null) {
-                        messenger.showSnackBar(SnackBar(content: Text(error)));
-                      }
-                    },
-            ),
-          ),
-        ),
-      },
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    widget.repository.split('/').last,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
+            child: Text(
+              widget.repository.split('/').last,
+              key: const ValueKey('label-repo'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+          ),
+          // Select all / Clear as one checkbox: checked = every tag,
+          // dash = some, empty = none. Clicking clears a full selection and
+          // otherwise selects every tag.
+          InkWell(
+            key: const ValueKey('label-all'),
+            onTap: options == null
+                ? null
+                : () => _set(selected == null ? {} : null),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(4, 0, 16, 0),
+              child: Row(
+                children: [
+                  Checkbox(
+                    tristate: true,
+                    value: selected == null
+                        ? true
+                        : selected.isEmpty
+                        ? false
+                        : null,
+                    onChanged: options == null
+                        ? null
+                        : (_) => _set(selected == null ? {} : null),
+                  ),
+                  Text(
+                    selected == null ? 'Clear all' : 'Select all',
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Flexible(
-                  flex: 2,
-                  child: Text(
-                    issues == null
-                        ? (selected == null
-                              ? 'All tags'
-                              : '${selected.length} selected')
-                        : 'Showing '
-                              '${IssueSnapshot(issues).withLabels(selected).count}'
-                              ' of ${issues.length} issues',
-                    key: const ValueKey('label-filter-summary'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: scheme.onSurfaceVariant),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           const Divider(height: 1),
@@ -320,19 +310,13 @@ class _LabelFilterPageState extends State<LabelFilterPage> {
       ],
     );
     if (choice == null || !mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
+    final toast = toaster(context);
     final error = await onAddWatch(choice);
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            error ??
-                'Added card: $repoName · '
-                    '${IssueWatch.tagged(widget.repository, choice).labelsLabel}',
-          ),
-        ),
-      );
+    toast(
+      error ??
+          'Added card: $repoName · '
+              '${IssueWatch.tagged(widget.repository, choice).labelsLabel}',
+    );
   }
 
   Widget _tile(TagOption option, bool checked, ColorScheme scheme) {
