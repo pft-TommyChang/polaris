@@ -5,10 +5,17 @@ import 'package:flutter/material.dart';
 import '../github_issues.dart';
 import '../issue_monitor.dart';
 import 'cursor_tooltip.dart';
+import 'label_filter_page.dart';
+import 'label_pill.dart';
 import 'status_style.dart';
 
 const _bannerHeight = 38.0;
-const _chartHeight = 220.0 - 2 * _bannerHeight;
+
+/// Strip under the header showing the watch's tags.
+const _tagRowHeight = 26.0;
+
+/// Sirius cards are 220 px tall; the tag row comes out of the chart.
+const _chartHeight = 220.0 - 2 * _bannerHeight - _tagRowHeight;
 
 class IssueCard extends StatelessWidget {
   const IssueCard({
@@ -20,10 +27,20 @@ class IssueCard extends StatelessWidget {
     required this.onOpenGitHub,
     required this.onCollapse,
     required this.onOpenGroup,
+    this.allIssues = const [],
+    this.labelFilter,
+    this.onLabelFilter,
+    this.onAddWatch,
     this.reorderIndex,
   });
 
+  /// Already narrowed by [labelFilter]; [allIssues] is the unfiltered list
+  /// the label menu is built from.
   final WatchedIssues repo;
+  final List<GitHubIssue> allIssues;
+  final Set<String>? labelFilter;
+  final ValueChanged<Set<String>?>? onLabelFilter;
+  final AddTagWatch? onAddWatch;
   final List<IssueWatch> watches;
   final Set<String> hiddenStatuses;
   final bool collapsed;
@@ -168,7 +185,7 @@ class IssueCard extends StatelessWidget {
                           repo.watch.urlWithoutStatuses(hiddenInRepo),
                         ),
                         child: Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 0, 18, 0),
+                          padding: const EdgeInsets.fromLTRB(8, 0, 18, 0),
                           child: SizedBox(
                             height: _bannerHeight,
                             child: Center(
@@ -185,6 +202,43 @@ class IssueCard extends StatelessWidget {
                       ),
                     ),
                   ],
+                ),
+              ),
+            ),
+            // The watch's tags on their own row, so cards on the same repo
+            // can be told apart.
+            // Tapping it opens the same tag list as the filter icon.
+            Ink(
+              color: dark ? null : const Color(0xfff1f4f8),
+              child: InkWell(
+                key: const ValueKey('tag-row'),
+                onTap: switch (onLabelFilter) {
+                  null => null,
+                  final onChanged => () => openTagList(
+                    context,
+                    repository: repository,
+                    issues: [
+                      for (final issue in allIssues)
+                        if (!hiddenStatuses.contains(issue.status ?? '')) issue,
+                    ],
+                    selected: labelFilter,
+                    onChanged: onChanged,
+                    onAddWatch: onAddWatch,
+                  ),
+                },
+                child: SizedBox(
+                  height: _tagRowHeight,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: _TagPills(
+                        labels: repo.watch.labels,
+                        issues: allIssues,
+                        dark: dark,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -598,6 +652,54 @@ class _Tag extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// One line of tag pills; "All tags" when the watch has none set.
+/// Overflowing pills scroll sideways instead of wrapping.
+class _TagPills extends StatelessWidget {
+  const _TagPills({
+    required this.labels,
+    required this.issues,
+    required this.dark,
+  });
+
+  final Set<String>? labels;
+  final List<GitHubIssue> issues;
+  final bool dark;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = <String, String>{
+      for (final issue in issues) ...issue.labelColors,
+    };
+    final names = switch (labels) {
+      null => const ['All tags'],
+      final labels when labels.isEmpty => const ['No tags'],
+      final labels =>
+        labels.toList()..sort((a, b) {
+          // "No labels" ('') last, the rest alphabetically.
+          if (a.isEmpty != b.isEmpty) return a.isEmpty ? 1 : -1;
+          return a.toLowerCase().compareTo(b.toLowerCase());
+        }),
+    };
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final name in names)
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: LabelPill(
+                name: name.isEmpty ? 'No labels' : name,
+                hex: labels == null || name.isEmpty ? null : colors[name],
+                dark: dark,
+                fontSize: 11,
+              ),
+            ),
+        ],
       ),
     );
   }

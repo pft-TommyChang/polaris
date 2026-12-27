@@ -3,24 +3,38 @@ import 'package:polaris/github_issues.dart';
 import 'package:polaris/issue_monitor.dart';
 
 void main() {
-  test('moves a repository card with all of its watches', () {
-    const a = IssueWatch('example/a');
-    const aAlice = IssueWatch('example/a', 'alice');
-    const b = IssueWatch('example/b');
-    const c = IssueWatch('example/c');
+  test('moves one watch card, even on a repo watched twice', () {
+    const a = IssueWatch.tagged('example/a');
+    const aBug = IssueWatch.tagged('example/a', {'bug'});
+    const b = IssueWatch.tagged('example/b');
     final monitor = IssueMonitor(
-      watches: [a, b, aAlice, c],
+      watches: [a, b, aBug],
       openIssues: (_) async => IssueSnapshot(const []),
     );
     addTearDown(monitor.dispose);
 
-    expect(monitor.moveRepository(0, 3), [b, c, a, aAlice]);
-    expect(monitor.repositories.map((repo) => repo.watch.repository), [
-      'example/b',
-      'example/c',
-      'example/a',
-    ]);
-    expect(monitor.moveRepository(2, 0), [a, aAlice, b, c]);
+    expect(monitor.moveWatch(0, 3), [b, aBug, a]);
+    expect(monitor.watches, [b, aBug, a]);
+    // Both watches on example/a share one fetched repo.
+    expect(monitor.repositories, hasLength(2));
+    expect(monitor.moveWatch(2, 0), [a, b, aBug]);
+  });
+
+  test('narrows each watch card to its tags', () async {
+    const all = IssueWatch.tagged('example/a');
+    const bug = IssueWatch.tagged('example/a', {'bug'});
+    final monitor = IssueMonitor(
+      watches: [all, bug],
+      openIssues: (_) async => IssueSnapshot.fromRepository([
+        _issue(1, labels: ['bug']),
+        _issue(2),
+      ]),
+    );
+    addTearDown(monitor.dispose);
+
+    await monitor.refresh();
+    expect(monitor.cardFor(all).count, 2);
+    expect(monitor.cardFor(bug).count, 1);
   });
 
   test(
@@ -128,11 +142,14 @@ Map<String, Object?> _issue(
   String? status,
   String state = 'open',
   bool pullRequest = false,
+  List<String> labels = const [],
 }) => {
   'number': number,
   'title': 'Issue $number',
   'updated_at': '2026-12-23T09:41:53Z',
-  'labels': [],
+  'labels': [
+    for (final name in labels) {'name': name},
+  ],
   'state': state,
   'is_pull_request': pullRequest,
   'assignees': [

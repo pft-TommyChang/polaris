@@ -16,17 +16,42 @@ extension IssueStatusLabel on String {
 }
 
 class IssueWatch {
-  const IssueWatch(this.repository, [this.assignee, this.status]);
+  /// A chart / list group inside a repo (one member, one status, …).
+  const IssueWatch(this.repository, [this.assignee, this.status])
+    : labels = null;
 
-  factory IssueWatch.fromJson(Map<String, dynamic> json) => IssueWatch(
-    json['repository'] as String,
-    json['assignee'] as String?,
-    json['status'] as String?,
-  );
+  /// A user-configured watch: a repo plus the tags it reports on.
+  /// `null` [labels] means All tags; `''` stands for issues without labels.
+  const IssueWatch.tagged(this.repository, [this.labels])
+    : assignee = null,
+      status = null;
+
+  /// Reads a saved watch; older assignee / status fields are ignored.
+  factory IssueWatch.fromJson(Map<String, dynamic> json) =>
+      IssueWatch.tagged(json['repository'] as String, switch (json['labels']) {
+        final List<dynamic> labels => {for (final label in labels) '$label'},
+        _ => null,
+      });
 
   final String repository;
   final String? assignee;
   final String? status;
+  final Set<String>? labels;
+
+  /// Unique per configured watch (repo + tags); keys its dashboard card.
+  String get cardKey => switch (labels) {
+    null => repoKey,
+    final labels => '$repoKey#${(labels.toList()..sort()).join(',')}',
+  };
+
+  String get labelsLabel => switch (labels) {
+    null => 'All tags',
+    final labels when labels.isEmpty => 'No tags',
+    final labels =>
+      (labels.map((l) => l.isEmpty ? 'No labels' : l).toList()
+            ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase())))
+          .join(', '),
+  };
 
   String get repoKey => repository.toLowerCase();
   String get repoName => repository.split('/').last;
@@ -76,14 +101,17 @@ class IssueWatch {
         (status == null || status == (issue.status ?? ''));
   }
 
-  Map<String, String> toJson() => {
+  Map<String, Object> toJson() => {
     'repository': repository,
-    'assignee': ?assignee,
-    'status': ?status,
+    'labels': ?(labels?.toList()?..sort()),
   };
 
-  (String, String?, String?) get _identity =>
-      (repoKey, assignee?.toLowerCase(), status);
+  (String, String?, String?, String?) get _identity => (
+    repoKey,
+    assignee?.toLowerCase(),
+    status,
+    (labels?.toList()?..sort())?.join('\n'),
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -93,36 +121,52 @@ class IssueWatch {
   int get hashCode => _identity.hashCode;
 }
 
-const issueWatches = [
-  IssueWatch(defaultRepository, 'pft-AfraTsai', 'Todo'),
-  IssueWatch(defaultRepository, 'pft-KimWu', 'Todo'),
-  IssueWatch(defaultRepository, 'pft-CarlWang', 'In review'),
-  IssueWatch(defaultRepository, 'pft-CarolynHsu', 'In review'),
-  IssueWatch(defaultRepository, 'pft-JoshLai', 'In review'),
-  IssueWatch(defaultRepository, 'pft-SharonHsieh', 'Todo'),
-  IssueWatch(defaultRepository, 'pft-DannyChang', 'Todo'),
-  IssueWatch(defaultRepository, 'pft-JouyunYang', 'In review'),
-];
+const issueWatches = [IssueWatch.tagged(defaultRepository)];
+
+/// A repo label: name and GitHub hex color (no `#`).
+typedef RepoLabel = ({String name, String? color});
 
 class GitHubIssue {
   GitHubIssue.fromJson(Map<String, dynamic> json)
     : number = json['number'] as int,
       title = json['title'] as String,
       updatedAt = DateTime.parse(json['updated_at'] as String).toLocal(),
+      createdAt = DateTime.parse(
+        (json['created_at'] ?? json['updated_at']) as String,
+      ).toLocal(),
+      author = json['user']?['login'] as String?,
+      authorAvatar = json['user']?['avatar_url'] as String?,
       assignees = [
         for (final assignee in (json['assignees'] as List? ?? const []))
           assignee['login'] as String,
       ],
+      assigneeAvatars = {
+        for (final assignee in (json['assignees'] as List? ?? const []))
+          if (assignee['avatar_url'] case final String url)
+            assignee['login'] as String: url,
+      },
       status = json['status']?['name'] as String?,
       labels = [
         for (final label in json['labels'] as List) label['name'] as String,
-      ];
+      ],
+      labelColors = {
+        for (final label in json['labels'] as List)
+          if (label['color'] case final String color)
+            label['name'] as String: color,
+      };
 
   final int number;
   final String title;
   final DateTime updatedAt;
+  final DateTime createdAt;
+  final String? author;
+  final String? authorAvatar;
   final List<String> labels;
+
+  /// Label name to GitHub hex color (`d73a4a`, no `#`).
+  final Map<String, String> labelColors;
   final List<String> assignees;
+  final Map<String, String> assigneeAvatars;
   final String? status;
 
   /// Severity from the `S1`/`S2` labels; anything else counts as `S3`.
@@ -176,6 +220,20 @@ class IssueSnapshot {
       : IssueSnapshot(
           List.unmodifiable(
             issues.where((issue) => !hidden.contains(issue.status ?? '')),
+          ),
+        );
+
+  /// Issues carrying any of [labels] (`''` matches unlabeled issues);
+  /// `null` keeps every issue.
+  IssueSnapshot withLabels(Set<String>? labels) => labels == null
+      ? this
+      : IssueSnapshot(
+          List.unmodifiable(
+            issues.where(
+              (issue) => issue.labels.isEmpty
+                  ? labels.contains('')
+                  : issue.labels.any(labels.contains),
+            ),
           ),
         );
 
@@ -295,6 +353,17 @@ class GitHubIssues {
     fields: {'per_page': '100'},
   );
 
+  Future<List<RepoLabel>> labels(String repository) => _api(
+    'repos/$repository/labels',
+    (pages) => [
+      for (final page in pages as List)
+        for (final label in page as List)
+          (name: label['name'] as String, color: label['color'] as String?),
+    ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())),
+    paginate: true,
+    fields: {'per_page': '100'},
+  );
+
   Future<List<String>> openStatuses(String repository) async {
     try {
       return await _api(
@@ -328,10 +397,11 @@ class GitHubIssues {
     timeout: const Duration(minutes: 3),
     jq: '''
       .[] | {
-        number, title, state, updated_at, status,
+        number, title, state, created_at, updated_at, status,
         is_pull_request: has("pull_request"),
-        assignees: [.assignees[] | {login}],
-        labels: [.labels[] | {name}]
+        user: (.user | {login, avatar_url}),
+        assignees: [.assignees[] | {login, avatar_url}],
+        labels: [.labels[] | {name, color}]
       }
     ''',
     fields: {

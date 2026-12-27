@@ -13,10 +13,18 @@ class WatchStore {
     try {
       if (!await file.exists()) return issueWatches;
       final entries = jsonDecode(await file.readAsString()) as List;
-      return {
-        for (final entry in entries)
-          IssueWatch.fromJson(entry as Map<String, dynamic>),
-      }.toList();
+      // The same repo + tags may be watched more than once. Older files
+      // listed a repo once per assignee / status; those entries all read as
+      // the same watch, so keep only the first of them.
+      final watches = <IssueWatch>[];
+      for (final entry in entries.cast<Map<String, dynamic>>()) {
+        final watch = IssueWatch.fromJson(entry);
+        final legacy =
+            entry.containsKey('assignee') || entry.containsKey('status');
+        if (legacy && watches.contains(watch)) continue;
+        watches.add(watch);
+      }
+      return watches;
     } on FormatException {
       return _recoverDefaults();
     } on TypeError {
@@ -32,25 +40,49 @@ class WatchStore {
   }
 
   Future<void> save(List<IssueWatch> watches) async {
-    await _write(file, watches);
+    await _enqueue(() => _write(file, watches));
     loadWarning = null;
   }
 
   File get _viewFile => File('${file.parent.path}/view.json');
 
+  Future<Map<String, dynamic>> _readView() async {
+    try {
+      if (!await _viewFile.exists()) return {};
+      return Map<String, dynamic>.from(
+        jsonDecode(await _viewFile.readAsString()) as Map,
+      );
+    } on Object {
+      return {};
+    }
+  }
+
   /// Statuses the user hid in the toolbar filter; empty if never saved.
   Future<Set<String>> loadHiddenStatuses() async {
     try {
-      if (!await _viewFile.exists()) return {};
-      final json = jsonDecode(await _viewFile.readAsString()) as Map;
-      return {for (final status in json['hiddenStatuses'] as List) '$status'};
+      final statuses = (await _readView())['hiddenStatuses'] as List?;
+      return {for (final status in statuses ?? const []) '$status'};
     } on Object {
       return {};
     }
   }
 
   Future<void> saveHiddenStatuses(Set<String> hidden) =>
-      _write(_viewFile, {'hiddenStatuses': hidden.toList()..sort()});
+      _updateView('hiddenStatuses', hidden.toList()..sort());
+
+  Future<void> _updateView(String key, Object value) => _enqueue(
+    () async => _write(_viewFile, {...await _readView(), key: value}),
+  );
+
+  // Writes run one at a time: rapid toggles must not interleave
+  // read-modify-write cycles or share the temporary file.
+  Future<void> _writes = Future.value();
+
+  Future<void> _enqueue(Future<void> Function() write) {
+    final next = _writes.catchError((Object _) {}).then((_) => write());
+    _writes = next;
+    return next;
+  }
 
   Future<void> _write(File target, Object json) async {
     await target.parent.create(recursive: true);

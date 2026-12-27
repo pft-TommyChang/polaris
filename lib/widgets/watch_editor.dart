@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../github_issues.dart';
+import 'label_filter_page.dart';
 
 class WatchEditor extends StatefulWidget {
   const WatchEditor({
@@ -20,8 +21,7 @@ class WatchEditor extends StatefulWidget {
 
 class _WatchEditorState extends State<WatchEditor> {
   String? _repository;
-  String? _assignee;
-  String? _status;
+  Set<String>? _labels;
   String? _saveError;
   bool _saving = false;
 
@@ -31,8 +31,7 @@ class _WatchEditorState extends State<WatchEditor> {
     final editing = widget.editing;
     if (editing != null) {
       _repository = editing.repository;
-      _assignee = editing.assignee;
-      _status = editing.status;
+      _labels = editing.labels;
     }
   }
 
@@ -48,32 +47,34 @@ class _WatchEditorState extends State<WatchEditor> {
     if (!mounted || repository == null || repository == _repository) return;
     setState(() {
       _repository = repository;
-      _assignee = null;
-      _status = null;
+      _labels = null;
       _saveError = null;
     });
   }
 
-  Future<void> _choose(
-    String field,
-    Future<List<String>> Function(String) load,
-    ValueChanged<String?> select,
-  ) async {
-    final option = await showDialog<String>(
-      context: context,
-      builder: (context) => _ChoiceDialog(
-        title: 'Choose $field',
-        searchHint: 'Search $field',
-        loadChoices: () => load(_repository!),
-        allLabel: field == 'assignee' ? 'All assignees' : 'All statuses',
-        labelFor: field == 'status' ? (status) => status.statusLabel : null,
+  void _chooseTags() {
+    final repository = _repository!;
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => LabelFilterPage(
+          repository: repository,
+          options: widget.github
+              .labels(repository)
+              .then(
+                (labels) => [
+                  for (final label in labels)
+                    (name: label.name, color: label.color, count: null),
+                  (name: '', color: null, count: null),
+                ],
+              ),
+          selected: _labels,
+          onChanged: (labels) => setState(() {
+            _labels = labels;
+            _saveError = null;
+          }),
+        ),
       ),
     );
-    if (!mounted || option == null) return;
-    setState(() {
-      select(option.isEmpty ? null : option);
-      _saveError = null;
-    });
   }
 
   Future<void> _save() async {
@@ -81,9 +82,7 @@ class _WatchEditorState extends State<WatchEditor> {
       _saving = true;
       _saveError = null;
     });
-    final error = await widget.onSave(
-      IssueWatch(_repository!, _assignee, _status),
-    );
+    final error = await widget.onSave(IssueWatch.tagged(_repository!, _labels));
     if (!mounted) return;
     setState(() {
       _saving = false;
@@ -121,29 +120,10 @@ class _WatchEditorState extends State<WatchEditor> {
             ),
             const Divider(height: 1),
             _ChoiceTile(
-              icon: Icons.person_outline,
-              label: 'Assignee (optional)',
-              value: _assignee ?? 'All assignees',
-              onTap: canFilter
-                  ? () => _choose(
-                      'assignee',
-                      widget.github.assignees,
-                      (value) => _assignee = value,
-                    )
-                  : null,
-            ),
-            const Divider(height: 1),
-            _ChoiceTile(
-              icon: Icons.flag_outlined,
-              label: 'Status (optional)',
-              value: _status?.statusLabel ?? 'All statuses',
-              onTap: canFilter
-                  ? () => _choose(
-                      'status',
-                      widget.github.openStatuses,
-                      (value) => _status = value,
-                    )
-                  : null,
+              icon: Icons.sell_outlined,
+              label: 'Tags',
+              value: IssueWatch.tagged(_repository ?? '', _labels).labelsLabel,
+              onTap: canFilter ? _chooseTags : null,
             ),
             if (_saveError case final message?)
               ListTile(
@@ -185,18 +165,12 @@ class _ChoiceDialog extends StatefulWidget {
   const _ChoiceDialog({
     required this.title,
     required this.searchHint,
-    this.loadChoices,
-    this.load,
-    this.allLabel,
-    this.labelFor,
+    required this.load,
   });
 
   final String title;
   final String searchHint;
-  final Future<List<String>> Function()? loadChoices;
-  final String? allLabel;
-  final String Function(String)? labelFor;
-  final Future<List<String>> Function(String)? load;
+  final Future<List<String>> Function(String) load;
 
   @override
   State<_ChoiceDialog> createState() => _ChoiceDialogState();
@@ -204,11 +178,9 @@ class _ChoiceDialog extends StatefulWidget {
 
 class _ChoiceDialogState extends State<_ChoiceDialog> {
   final _search = TextEditingController();
-  late Future<List<String>>? _results =
-      widget.load?.call('') ?? widget.loadChoices?.call();
+  late Future<List<String>> _results = widget.load('');
 
-  void _submit(String search) =>
-      setState(() => _results = widget.load!(search));
+  void _submit(String search) => setState(() => _results = widget.load(search));
 
   @override
   void dispose() {
@@ -218,7 +190,6 @@ class _ChoiceDialogState extends State<_ChoiceDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final remote = widget.load != null;
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       child: SizedBox(
@@ -251,16 +222,13 @@ class _ChoiceDialogState extends State<_ChoiceDialog> {
                   isDense: true,
                   labelText: widget.searchHint,
                   border: const OutlineInputBorder(),
-                  suffixIcon: remote
-                      ? IconButton(
-                          icon: const Icon(Icons.search),
-                          tooltip: 'Search GitHub',
-                          onPressed: () => _submit(_search.text),
-                        )
-                      : const Icon(Icons.search),
+                  suffixIcon: IconButton(
+                    icon: const Icon(Icons.search),
+                    tooltip: 'Search GitHub',
+                    onPressed: () => _submit(_search.text),
+                  ),
                 ),
-                onSubmitted: remote ? _submit : null,
-                onChanged: remote ? null : (_) => setState(() {}),
+                onSubmitted: _submit,
               ),
               const SizedBox(height: 4),
               Expanded(
@@ -270,17 +238,8 @@ class _ChoiceDialogState extends State<_ChoiceDialog> {
                     if (snapshot.connectionState == ConnectionState.waiting) {
                       return const Center(child: CircularProgressIndicator());
                     }
-                    final term = _search.text.trim().toLowerCase();
-                    final choices = snapshot.data ?? const <String>[];
                     return _choices(
-                      remote
-                          ? choices
-                          : choices
-                                .where(
-                                  (choice) =>
-                                      choice.toLowerCase().contains(term),
-                                )
-                                .toList(),
+                      snapshot.data ?? const <String>[],
                       error: snapshot.error,
                     );
                   },
@@ -294,8 +253,7 @@ class _ChoiceDialogState extends State<_ChoiceDialog> {
   }
 
   Widget _choices(List<String> options, {Object? error}) {
-    final all = widget.allLabel;
-    if (all == null && options.isEmpty) {
+    if (options.isEmpty) {
       return Center(
         child: Text(
           error == null ? 'No matching options.' : _errorMessage(error),
@@ -304,21 +262,12 @@ class _ChoiceDialogState extends State<_ChoiceDialog> {
     }
     return ListView(
       children: [
-        if (all != null)
+        for (final option in options)
           ListTile(
             dense: true,
-            title: Text(all),
-            onTap: () => Navigator.of(context).pop(''),
+            title: Text(option),
+            onTap: () => Navigator.of(context).pop(option),
           ),
-        if (error != null)
-          ListTile(title: Text(_errorMessage(error)))
-        else
-          for (final option in options)
-            ListTile(
-              dense: true,
-              title: Text(widget.labelFor?.call(option) ?? option),
-              onTap: () => Navigator.of(context).pop(option),
-            ),
       ],
     );
   }

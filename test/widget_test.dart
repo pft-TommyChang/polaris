@@ -1,6 +1,6 @@
 import 'dart:io';
-import 'dart:ui' show PointerDeviceKind;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:polaris/github_issues.dart';
@@ -280,18 +280,18 @@ void main() {
       await tester.tap(find.text('first'));
       await tester.pumpAndSettle();
       expect(find.text('Open Issues'), findsOneWidget);
-      expect(find.text('#1  Issue in example/first'), findsOneWidget);
-      expect(find.text('#2  Issue in example/second'), findsNothing);
+      expect(find.text('Issue in example/first'), findsOneWidget);
+      expect(find.text('Issue in example/second'), findsNothing);
       await tester.pageBack();
       await tester.pumpAndSettle();
 
       await tester.tap(find.byTooltip('View all open issues'));
       await tester.pumpAndSettle();
       expect(find.text('Open Issues'), findsOneWidget);
-      expect(find.text('2 issues'), findsOneWidget);
+      expect(find.text('2'), findsOneWidget); // Open count pill
       expect(find.text('2 repos'), findsOneWidget);
-      expect(find.text('#1  Issue in example/first'), findsOneWidget);
-      expect(find.text('#2  Issue in example/second'), findsOneWidget);
+      expect(find.text('Issue in example/first'), findsOneWidget);
+      expect(find.text('Issue in example/second'), findsOneWidget);
 
       await tester.tap(find.text('Search on GitHub'));
       await tester.pumpAndSettle();
@@ -534,17 +534,17 @@ void main() {
     await tap(find.text('example/first'));
     await tap(find.text('Save'));
 
-    expect(store.watches, [const IssueWatch('example/first')]);
+    expect(store.watches, [const IssueWatch.tagged('example/first')]);
     expect(find.text('first'), findsOneWidget);
-    expect(find.text('All open issues'), findsOneWidget);
+    expect(find.text('All tags'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
 
     expect(find.text('New: 1'), findsOneWidget);
     await tap(find.byTooltip('View all open issues'));
     expect(find.text('Open Issues'), findsOneWidget);
-    expect(find.text('#44  Unassigned open issue'), findsOneWidget);
-    expect(find.text('#45  Assigned open issue'), findsOneWidget);
+    expect(find.text('Unassigned open issue'), findsOneWidget);
+    expect(find.text('Assigned open issue'), findsOneWidget);
   });
 
   testWidgets('adds, edits and deletes a monitor using GitHub options', (
@@ -570,21 +570,23 @@ void main() {
     await tap(find.byTooltip('Watch settings'));
     expect(find.text('GitHub CLI · example-user'), findsOneWidget);
     await tap(find.text('Add Watch'));
+    expect(find.text('Assignee (optional)'), findsNothing);
+    expect(find.text('Status (optional)'), findsNothing);
     await tap(find.text('Repo'));
     await tap(find.text('example/first'));
-    await tap(find.text('Assignee (optional)'));
-    await tap(find.text('first-user'));
-    await tap(find.text('Status (optional)'));
-    await tap(find.text('Review'));
+    expect(find.text('All tags'), findsOneWidget);
+    await tap(find.text('Tags'));
+    await tap(find.byKey(const ValueKey('label-clear')));
+    await tap(find.byKey(const ValueKey('label-toggle-bug')));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('bug'), findsOneWidget);
     await tap(find.text('Save'));
 
-    const saved = IssueWatch('example/first', 'first-user', 'In review');
-    expect(store.watches, [saved]);
-    expect(
-      saved.url.queryParameters['q'],
-      'is:issue is:open assignee:first-user status:"In review"',
-    );
-    expect(find.text('first-user · Review'), findsOneWidget);
+    expect(store.watches, [
+      const IssueWatch.tagged('example/first', {'bug'}),
+    ]);
+    expect(find.text('bug'), findsOneWidget);
 
     await tap(find.byTooltip('Edit watch'));
     await tap(find.text('Repo'));
@@ -593,23 +595,180 @@ void main() {
       find.widgetWithText(FilledButton, 'Save'),
     );
     expect(saveButton.onPressed, isNotNull);
-    expect(find.text('All assignees'), findsOneWidget);
-    expect(find.text('All statuses'), findsOneWidget);
-    await tap(find.text('Assignee (optional)'));
-    await tap(find.text('second-user'));
-    await tap(find.text('Status (optional)'));
-    await tap(find.text('In progress'));
+    // A new repo starts over with All tags.
+    expect(find.text('All tags'), findsOneWidget);
     await tap(find.text('Save'));
 
-    expect(store.watches, [
-      const IssueWatch('example/second', 'second-user', 'In progress'),
-    ]);
-    expect(find.text('second-user · In progress'), findsOneWidget);
+    expect(store.watches, [const IssueWatch.tagged('example/second')]);
+    expect(find.text('All tags'), findsOneWidget);
 
     await tap(find.byTooltip('Delete watch'));
     expect(store.watches, isEmpty);
     expect(monitor.watches, isEmpty);
     expect(find.text('No watches yet.'), findsOneWidget);
+  });
+
+  testWidgets('the same repo and tags can be watched more than once', (
+    tester,
+  ) async {
+    final store = _MemoryStore();
+    final monitor = IssueMonitor(
+      openIssues: (_) async => const IssueSnapshot([]),
+      watches: [const IssueWatch.tagged('example/first')],
+    );
+    await tester.pumpWidget(
+      PolarisApp(monitor: monitor, github: _GitHubFixture(), store: store),
+    );
+    await tester.pumpAndSettle();
+
+    Future<void> tap(Finder finder) async {
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.byTooltip('Watch settings'));
+    await tap(find.text('Add Watch'));
+    await tap(find.text('Repo'));
+    await tap(find.text('example/first'));
+    await tap(find.text('Save'));
+
+    expect(store.watches, [
+      const IssueWatch.tagged('example/first'),
+      const IssueWatch.tagged('example/first'),
+    ]);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    // One card per watch on the dashboard, each with its own key.
+    expect(find.byKey(const ValueKey('example/first~0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('example/first~1')), findsOneWidget);
+  });
+
+  testWidgets('tag row opens the tag list; right-click adds a repo-tag card', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(420, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final store = _MemoryStore();
+    final monitor = IssueMonitor(
+      openIssues: (_) async => IssueSnapshot([
+        _issue(1, 'Bug', labels: ['bug']),
+        _issue(2, 'Agent', labels: ['ai-agent']),
+        _issue(3, 'Both', labels: ['bug', 'ai-agent']),
+        _issue(4, 'Phone', labels: ['iOS']),
+      ]),
+      watches: [const IssueWatch.tagged('example/first')],
+    );
+    await tester.pumpWidget(
+      PolarisApp(monitor: monitor, github: _GitHubFixture(), store: store),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('tag-row')));
+    await tester.pumpAndSettle();
+    expect(find.text('Showing 4 of 4 issues'), findsOneWidget);
+
+    // Several toggles in one visit must all reach the card's watch.
+    await tester.tap(find.byKey(const ValueKey('label-clear')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('label-toggle-bug')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('label-toggle-ai-agent')));
+    await tester.pump();
+    expect(monitor.watches, [
+      const IssueWatch.tagged('example/first', {'bug', 'ai-agent'}),
+    ]);
+
+    await tester.tap(
+      find.byKey(const ValueKey('label-toggle-ai-agent')),
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('add-tag-watch')));
+    await tester.pumpAndSettle();
+
+    expect(monitor.watches, [
+      const IssueWatch.tagged('example/first', {'bug', 'ai-agent'}),
+      const IssueWatch.tagged('example/first', {'ai-agent'}),
+    ]);
+    expect(store.watches, monitor.watches);
+    expect(find.text('Added card: first · ai-agent'), findsOneWidget);
+
+    // The same combination again is allowed too.
+    await tester.tap(
+      find.byKey(const ValueKey('label-toggle-ai-agent')),
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('add-tag-watch')));
+    await tester.pumpAndSettle();
+    expect(monitor.watches, [
+      const IssueWatch.tagged('example/first', {'bug', 'ai-agent'}),
+      const IssueWatch.tagged('example/first', {'ai-agent'}),
+      const IssueWatch.tagged('example/first', {'ai-agent'}),
+    ]);
+  });
+
+  testWidgets('card right-click menu refreshes, adds by tags and removes', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(420, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final store = _MemoryStore();
+    var fetches = 0;
+    final monitor = IssueMonitor(
+      openIssues: (_) async {
+        fetches++;
+        return IssueSnapshot([
+          _issue(1, 'Bug', labels: ['bug']),
+          _issue(2, 'Phone', labels: ['iOS']),
+        ]);
+      },
+      watches: [const IssueWatch.tagged('example/first')],
+    );
+    await tester.pumpWidget(
+      PolarisApp(monitor: monitor, github: _GitHubFixture(), store: store),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('label-filter')), findsNothing);
+
+    Future<void> menu(String item) async {
+      await tester.tap(
+        find.byKey(const ValueKey('example/first~0')),
+        buttons: kSecondaryButton,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey(item)));
+      await tester.pumpAndSettle();
+    }
+
+    final before = fetches;
+    await menu('card-refresh');
+    expect(fetches, before + 1);
+
+    await menu('card-add-by-tags');
+    expect(find.text('Add Card'), findsOneWidget);
+    final add = find.byKey(const ValueKey('add-card-confirm'));
+    expect(tester.widget<ButtonStyleButton>(add).onPressed, isNull);
+    await tester.tap(find.byKey(const ValueKey('label-toggle-bug')));
+    await tester.pump();
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    expect(monitor.watches, [
+      const IssueWatch.tagged('example/first'),
+      const IssueWatch.tagged('example/first', {'bug'}),
+    ]);
+
+    await menu('card-remove');
+    expect(monitor.watches, [
+      const IssueWatch.tagged('example/first', {'bug'}),
+    ]);
+    expect(store.watches, monitor.watches);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(monitor.watches, [
+      const IssueWatch.tagged('example/first'),
+      const IssueWatch.tagged('example/first', {'bug'}),
+    ]);
   });
 }
 
@@ -657,6 +816,12 @@ class _GitHubFixture extends GitHubIssues {
   @override
   Future<List<String>> openStatuses(String repository) async => [
     repository.endsWith('/first') ? 'In review' : 'In progress',
+  ];
+
+  @override
+  Future<List<RepoLabel>> labels(String repository) async => [
+    (name: 'bug', color: 'd73a4a'),
+    (name: 'iOS', color: '0e8a16'),
   ];
 }
 

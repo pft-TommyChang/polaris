@@ -35,9 +35,6 @@ class _SettingsPageState extends State<SettingsPage> {
           editing: editing,
           onSave: (watch) async {
             final watches = _watches;
-            if (watch != editing && watches.contains(watch)) {
-              return 'This repo, assignee and status combination is already being watched.';
-            }
             if (editing == null) {
               watches.add(watch);
             } else {
@@ -137,9 +134,9 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                   ),
                   subtitle: Text(
-                    watch.hasFilters
-                        ? '${watch.assignee ?? 'All assignees'} · ${watch.statusLabel}'
-                        : 'All open issues',
+                    watch.labelsLabel,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
                   onTap: _saving ? null : () => _edit(watch),
                   trailing: Row(

@@ -17,7 +17,7 @@ void main() {
   });
 
   test(
-    'saves repo, assignee and status across launches, including an empty configuration',
+    'saves repo and tags across launches, including an empty configuration',
     () async {
       final directory = await Directory.systemTemp.createTemp('polaris-test-');
       addTearDown(() => directory.delete(recursive: true));
@@ -27,14 +27,34 @@ void main() {
       expect(await store.load(), issueWatches);
 
       const custom = [
-        IssueWatch('example/repo'),
-        IssueWatch('example/another', 'example-user', 'Todo'),
+        IssueWatch.tagged('example/repo'),
+        IssueWatch.tagged('example/another', {'bug', ''}),
+        // Duplicates are kept: each is its own card.
+        IssueWatch.tagged('example/repo'),
       ];
       await store.save(custom);
-      expect(await WatchStore(file).load(), custom);
+      final loaded = await WatchStore(file).load();
+      expect(loaded, custom);
+      expect(loaded[1].labels, {'bug', ''});
 
       await store.save([]);
       expect(await WatchStore(file).load(), isEmpty);
     },
   );
+
+  test('merges older assignee / status watches into one per repo', () async {
+    final directory = await Directory.systemTemp.createTemp('polaris-test-');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File('${directory.path}/watches.json');
+    await file.writeAsString('''[
+      {"repository": "example/a", "assignee": "alice", "status": "Todo"},
+      {"repository": "example/b"},
+      {"repository": "Example/A", "assignee": "bob"}
+    ]''');
+
+    expect(await WatchStore(file).load(), [
+      const IssueWatch.tagged('example/a'),
+      const IssueWatch.tagged('example/b'),
+    ]);
+  });
 }

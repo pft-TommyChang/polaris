@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -7,6 +9,7 @@ import '../watch_store.dart';
 import 'github_link.dart';
 import 'issue_card.dart';
 import 'issue_list_page.dart';
+import 'label_filter_page.dart';
 import 'refresh_control.dart';
 import 'settings_page.dart';
 import 'status_style.dart';
@@ -33,6 +36,146 @@ class _DashboardState extends State<Dashboard> {
   late final _hiddenStatuses = {...widget.hiddenStatuses};
   final _collapsed = <String>{};
 
+  /// Tags shown per repo on the all-issues page: the union of the repo's
+  /// watches, or every issue when any of them watches All tags.
+  Map<String, Set<String>> get _labelFilters {
+    final filters = <String, Set<String>?>{};
+    for (final watch in widget.monitor.watches) {
+      final key = watch.repoKey;
+      filters[key] = !filters.containsKey(key)
+          ? watch.labels
+          : filters[key] == null || watch.labels == null
+          ? null
+          : {...filters[key]!, ...watch.labels!};
+    }
+    return {for (final entry in filters.entries) entry.key: ?entry.value};
+  }
+
+  // Cards are addressed by position: the same repo + tags may be watched
+  // more than once, so a watch's value alone does not identify its card.
+
+  /// Adds a card on the repo of card [index] for [labels], right below it.
+  Future<String?> _addWatch(int index, Set<String>? labels) async {
+    final current = widget.monitor.watches;
+    if (index >= current.length) return 'That card no longer exists.';
+    final watches = List.of(current)
+      ..insert(index + 1, IssueWatch.tagged(current[index].repository, labels));
+    widget.monitor.replaceWatches(watches);
+    try {
+      await widget.store.save(watches);
+      return null;
+    } on Exception {
+      return 'Unable to save the new card.';
+    }
+  }
+
+  /// Saves new tags for card [index] (from its tag list).
+  void _setLabels(int index, Set<String>? labels) {
+    final current = widget.monitor.watches;
+    if (index >= current.length) return;
+    final watches = List.of(current)
+      ..[index] = IssueWatch.tagged(current[index].repository, labels);
+    _save(watches, 'Unable to save the watch tags.');
+  }
+
+  /// Removes card [index], with Undo.
+  void _removeWatch(int index) {
+    final current = widget.monitor.watches;
+    if (index >= current.length) return;
+    final removed = current[index];
+    _save(List.of(current)..removeAt(index), 'Unable to remove the card.');
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('Removed ${removed.repoName} · ${removed.labelsLabel}'),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () {
+              final now = widget.monitor.watches;
+              _save(
+                List.of(now)..insert(index.clamp(0, now.length), removed),
+                'Unable to restore the card.',
+              );
+            },
+          ),
+        ),
+      );
+  }
+
+  void _save(List<IssueWatch> watches, String error) {
+    widget.monitor.replaceWatches(watches);
+    widget.store.save(watches).catchError((Object _) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error)));
+    });
+  }
+
+  /// Sirius-style card context menu: Refresh, Add by tags, Remove.
+  Future<void> _showCardMenu(
+    BuildContext context,
+    Offset position,
+    int index,
+    List<GitHubIssue> issues,
+  ) async {
+    final watch = widget.monitor.watches[index];
+    final overlay =
+        Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final action = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(
+        position & const Size(1, 1),
+        Offset.zero & overlay.size,
+      ),
+      items: const [
+        PopupMenuItem(
+          key: ValueKey('card-refresh'),
+          value: 'refresh',
+          child: ListTile(
+            dense: true,
+            leading: Icon(Icons.refresh),
+            title: Text('Refresh'),
+          ),
+        ),
+        PopupMenuItem(
+          key: ValueKey('card-add-by-tags'),
+          value: 'add',
+          child: ListTile(
+            dense: true,
+            leading: Icon(Icons.add_card_outlined),
+            title: Text('Add by tags…'),
+          ),
+        ),
+        PopupMenuDivider(),
+        PopupMenuItem(
+          key: ValueKey('card-remove'),
+          value: 'remove',
+          child: ListTile(
+            dense: true,
+            leading: Icon(Icons.delete_outline),
+            title: Text('Remove'),
+          ),
+        ),
+      ],
+    );
+    if (!mounted || !context.mounted) return;
+    switch (action) {
+      case 'refresh':
+        unawaited(widget.monitor.refreshRepo(watch.repoKey));
+      case 'add':
+        openAddByTags(
+          context,
+          repository: watch.repository,
+          issues: issues,
+          onAdd: (labels) => _addWatch(index, labels),
+        );
+      case 'remove':
+        _removeWatch(index);
+    }
+  }
+
   void _toggleStatus(String status) {
     setState(() {
       if (!_hiddenStatuses.remove(status)) _hiddenStatuses.add(status);
@@ -42,7 +185,7 @@ class _DashboardState extends State<Dashboard> {
   }
 
   Future<void> _moveRepository(int oldIndex, int newIndex) async {
-    final watches = widget.monitor.moveRepository(oldIndex, newIndex);
+    final watches = widget.monitor.moveWatch(oldIndex, newIndex);
     try {
       await widget.store.save(watches);
     } on Exception {
@@ -88,6 +231,7 @@ class _DashboardState extends State<Dashboard> {
           builder: (context, _) {
             final repositories = monitor.repositories;
             final repoList = repositories.toList();
+            final watchList = monitor.watches;
             final statuses = monitor.statuses;
             final hiddenStatuses = _hiddenStatuses.intersection(statuses);
             final total = monitor.countFor();
@@ -183,55 +327,82 @@ class _DashboardState extends State<Dashboard> {
                         SliverPadding(
                           padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
                           sliver: SliverReorderableList(
-                            itemCount: repoList.length,
+                            itemCount: watchList.length,
                             onReorder: _moveRepository,
                             proxyDecorator: (child, _, _) => Material(
                               type: MaterialType.transparency,
                               child: child,
                             ),
                             itemBuilder: (context, index) {
-                              final repo = repoList[index];
-                              return Padding(
-                                key: ValueKey(repo.watch.repoKey),
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 4,
+                              final watch = watchList[index];
+                              final repoKey = watch.repoKey;
+                              // Identical watches are allowed; number them
+                              // so each card keeps its own key.
+                              final repeat = watchList
+                                  .take(index)
+                                  .where((other) => other == watch)
+                                  .length;
+                              final cardKey = '${watch.cardKey}~$repeat';
+                              final labelFilter = watch.labels;
+                              final repoIssues =
+                                  monitor.resultFor(watch).snapshot?.issues ??
+                                  const <GitHubIssue>[];
+                              final menuIssues = [
+                                for (final issue in repoIssues)
+                                  if (!hiddenStatuses.contains(
+                                    issue.status ?? '',
+                                  ))
+                                    issue,
+                              ];
+                              return GestureDetector(
+                                key: ValueKey(cardKey),
+                                onSecondaryTapUp: (details) => _showCardMenu(
+                                  context,
+                                  details.globalPosition,
+                                  index,
+                                  menuIssues,
                                 ),
-                                child: IssueCard(
-                                  reorderIndex: index,
-                                  repo: repo,
-                                  watches: monitor.watches
-                                      .where(
-                                        (watch) =>
-                                            watch.repoKey == repo.watch.repoKey,
-                                      )
-                                      .toList(),
-                                  hiddenStatuses: hiddenStatuses,
-                                  collapsed: _collapsed.contains(
-                                    repo.watch.repoKey,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 4,
                                   ),
-                                  onOpenGitHub: (url) => openGitHubLink(
-                                    context,
-                                    widget.github,
-                                    url,
-                                  ),
-                                  onCollapse: () => setState(() {
-                                    if (!_collapsed.remove(
-                                      repo.watch.repoKey,
-                                    )) {
-                                      _collapsed.add(repo.watch.repoKey);
-                                    }
-                                  }),
-                                  onOpenGroup: (watch, hidden) =>
-                                      Navigator.of(context).push<void>(
-                                        MaterialPageRoute<void>(
-                                          builder: (_) => IssueListPage(
-                                            monitor: monitor,
-                                            github: widget.github,
-                                            watch: watch,
-                                            hiddenStatuses: hidden,
+                                  child: IssueCard(
+                                    reorderIndex: index,
+                                    repo: monitor.cardFor(watch),
+                                    allIssues: repoIssues,
+                                    labelFilter: labelFilter,
+                                    onLabelFilter: (labels) =>
+                                        _setLabels(index, labels),
+                                    onAddWatch: (labels) =>
+                                        _addWatch(index, labels),
+                                    watches: [watch],
+                                    hiddenStatuses: hiddenStatuses,
+                                    collapsed: _collapsed.contains(cardKey),
+                                    onOpenGitHub: (url) => openGitHubLink(
+                                      context,
+                                      widget.github,
+                                      url,
+                                    ),
+                                    onCollapse: () => setState(() {
+                                      if (!_collapsed.remove(cardKey)) {
+                                        _collapsed.add(cardKey);
+                                      }
+                                    }),
+                                    onOpenGroup: (watch, hidden) =>
+                                        Navigator.of(context).push<void>(
+                                          MaterialPageRoute<void>(
+                                            builder: (_) => IssueListPage(
+                                              monitor: monitor,
+                                              github: widget.github,
+                                              watch: watch,
+                                              hiddenStatuses: hidden,
+                                              labelFilters: {
+                                                repoKey: ?labelFilter,
+                                              },
+                                            ),
                                           ),
                                         ),
-                                      ),
+                                  ),
                                 ),
                               );
                             },
@@ -273,6 +444,9 @@ class _DashboardState extends State<Dashboard> {
                                                         ],
                                                         hiddenStatuses:
                                                             hiddenStatuses,
+                                                        labelFilters: {
+                                                          ..._labelFilters,
+                                                        },
                                                       ),
                                                 ),
                                               ),
@@ -284,10 +458,13 @@ class _DashboardState extends State<Dashboard> {
                                       ].join(' · '),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: onFooter,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w500,
+                                      style: _siriusText(
+                                        context,
+                                        TextStyle(
+                                          color: onFooter,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w500,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -297,9 +474,12 @@ class _DashboardState extends State<Dashboard> {
                                   refreshInfo,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: footerSecondary,
-                                    fontSize: 10,
+                                  style: _siriusText(
+                                    context,
+                                    TextStyle(
+                                      color: footerSecondary,
+                                      fontSize: 10,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -333,6 +513,20 @@ class _DashboardState extends State<Dashboard> {
       ),
     );
   }
+}
+
+/// [style] without Material 3's fixed 1.43 line height. Sirius runs
+/// Material 2, whose body text uses the font's natural line height, so its
+/// two status lines sit closer together.
+TextStyle _siriusText(BuildContext context, TextStyle style) {
+  final base = DefaultTextStyle.of(context).style;
+  return TextStyle(
+    inherit: false,
+    fontFamily: base.fontFamily,
+    fontFamilyFallback: base.fontFamilyFallback,
+    letterSpacing: base.letterSpacing,
+    textBaseline: base.textBaseline,
+  ).merge(style);
 }
 
 class _RefreshWarning extends StatelessWidget {

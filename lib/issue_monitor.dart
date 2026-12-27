@@ -11,6 +11,14 @@ class WatchedIssues {
   final IssueSnapshot? snapshot;
   final GitHubFailure? failure;
   String? get error => failure?.message;
+
+  WatchedIssues withLabels(Set<String>? labels) => labels == null
+      ? this
+      : WatchedIssues(
+          watch,
+          snapshot: snapshot?.withLabels(labels),
+          failure: failure,
+        );
   int? get count => snapshot?.count;
 }
 
@@ -102,17 +110,31 @@ class IssueMonitor extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Moves the repository card at [oldIndex] to [newIndex] (indices as in
+  /// Moves the watch card at [oldIndex] to [newIndex] (indices as in
   /// [ReorderableList.onReorder]) and returns the reordered watches.
-  List<IssueWatch> moveRepository(int oldIndex, int newIndex) {
-    final keys = _repositories.keys.toList();
+  List<IssueWatch> moveWatch(int oldIndex, int newIndex) {
+    final reordered = List.of(_watches);
     if (newIndex > oldIndex) newIndex--;
-    keys.insert(newIndex, keys.removeAt(oldIndex));
-    final reordered = [
-      for (final key in keys) ..._watches.where((w) => w.repoKey == key),
-    ];
+    reordered.insert(newIndex, reordered.removeAt(oldIndex));
     replaceWatches(reordered);
     return reordered;
+  }
+
+  /// Refreshes only the repo behind [repoKey] (a card's Refresh menu item).
+  Future<void> refreshRepo(String repoKey) {
+    final repo = _repositories[repoKey];
+    if (repo == null) return Future.value();
+    return _refresh([repo], complete: _repositories.length == 1);
+  }
+
+  /// Issues for one watch card: its repo's issues narrowed to its tags.
+  WatchedIssues cardFor(IssueWatch watch) {
+    final repo = _repositories[watch.repoKey];
+    return WatchedIssues(
+      watch,
+      snapshot: repo?.snapshot?.withLabels(watch.labels),
+      failure: repo?.failure,
+    );
   }
 
   WatchedIssues resultFor(IssueWatch watch) {
