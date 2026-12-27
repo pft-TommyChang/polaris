@@ -1269,6 +1269,189 @@ void main() {
     expect(tester.getSize(first).height, 180 + 8);
     expect(store.viewSettings?.fullPage, isFalse);
   });
+
+  testWidgets('Open Issues Tags row selects tags, with All and Clear', (
+    tester,
+  ) async {
+    // Narrow window: the tags wrap so every one stays reachable.
+    await tester.binding.setSurfaceSize(const Size(320, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final github = _GitHubFixture();
+    var fetches = 0;
+    final monitor = IssueMonitor(
+      openIssues: (_) async => IssueSnapshot([
+        if (++fetches > 0) _issue(1, 'Bug only', labels: ['bug']),
+        _issue(2, 'Phone only', labels: ['iOS']),
+        _issue(3, 'Both', labels: ['bug', 'iOS']),
+        _issue(4, 'Plain'),
+      ]),
+      watches: [const IssueWatch.tagged('example/first')],
+    );
+    await tester.pumpWidget(
+      PolarisApp(monitor: monitor, github: github, store: _MemoryStore()),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('first'));
+    await tester.pumpAndSettle();
+
+    final titles = ['Bug only', 'Phone only', 'Both', 'Plain'];
+    List<String> shown() => [
+      for (final title in titles)
+        if (find.text(title).evaluate().isNotEmpty) title,
+    ];
+    Future<void> tap(String key) async {
+      await tester.tap(find.byKey(ValueKey(key)));
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.byKey(const ValueKey('issue-tags')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    expect(find.byTooltip('Select all tags'), findsOneWidget);
+    expect(find.byTooltip('Clear all tags'), findsOneWidget);
+    expect(shown(), titles);
+
+    // Unselect bug: issues that only have bug drop out.
+    await tap('issue-tag-bug');
+    expect(shown(), ['Phone only', 'Both', 'Plain']);
+
+    await tap('issue-tags-clear');
+    expect(shown(), isEmpty);
+
+    await tap('issue-tag-iOS');
+    expect(shown(), ['Phone only', 'Both']);
+    await tester.tap(find.text('Search on GitHub'));
+    await tester.pumpAndSettle();
+    expect(
+      github.openedUrls.last.queryParameters['q'],
+      endsWith('label:"iOS"'),
+    );
+
+    await tap('issue-tags-all');
+    expect(shown(), titles);
+
+    // The header has no filter note, and a reload button.
+    expect(find.textContaining('Filtered'), findsNothing);
+    final before = fetches;
+    await tap('issue-list-refresh');
+    expect(fetches, before + 1);
+  });
+
+  testWidgets('repo search starts with the usual owner filled in', (
+    tester,
+  ) async {
+    final monitor = IssueMonitor(
+      openIssues: (_) async => const IssueSnapshot([]),
+      watches: [
+        const IssueWatch.tagged('example/first'),
+        const IssueWatch.tagged('example/second'),
+        const IssueWatch.tagged('someone/else'),
+      ],
+    );
+    await tester.pumpWidget(
+      PolarisApp(
+        monitor: monitor,
+        github: _GitHubFixture(),
+        store: _MemoryStore(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Watches'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add Watch'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Repo'));
+    await tester.pumpAndSettle();
+
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.controller!.text, 'example/');
+    expect(field.controller!.selection.baseOffset, 'example/'.length);
+  });
+
+  testWidgets('collapse and Layout changes animate the chart height', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(420, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final contextMenu = _FakeContextMenu();
+    final monitor = IssueMonitor(
+      openIssues: (_) async => IssueSnapshot([_issue(1, 'One')]),
+      watches: [const IssueWatch.tagged('example/first')],
+    );
+    await tester.pumpWidget(
+      PolarisApp(
+        monitor: monitor,
+        github: _GitHubFixture(),
+        store: _MemoryStore(),
+        contextMenu: contextMenu,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final chart = find.byKey(const ValueKey('card-chart'));
+    double height() => tester.getSize(chart).height;
+    const full = 220.0 - 2 * 38 - 26; // card minus header, tags, footer
+
+    expect(height(), full);
+    await tester.tap(find.byIcon(Icons.keyboard_arrow_up));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(height(), allOf(greaterThan(0), lessThan(full)));
+    await tester.pumpAndSettle();
+    expect(height(), 0);
+
+    await tester.tap(find.byIcon(Icons.keyboard_arrow_down));
+    await tester.pumpAndSettle();
+    expect(height(), full);
+
+    // Layout → Large grows the card smoothly too.
+    await tester.tap(
+      find.byKey(const ValueKey('example/first~0')),
+      buttons: kSecondaryButton,
+    );
+    contextMenu.select('Layout/Large');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(height(), allOf(greaterThan(full), lessThan(full + 80)));
+    await tester.pumpAndSettle();
+    expect(height(), full + 80);
+  });
+
+  testWidgets('Open Issues shows status as the leading icon, like GitHub', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(600, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final monitor = IssueMonitor(
+      openIssues: (_) async => IssueSnapshot([
+        _issue(1, 'Planned', status: 'Todo'),
+        _issue(2, 'Working', status: 'In progress'),
+        _issue(3, 'Reviewing', status: 'In review'),
+        _issue(4, 'Waiting', status: 'Backlog'),
+        _issue(5, 'Untracked'),
+      ]),
+      watches: [const IssueWatch.tagged('example/first')],
+    );
+    await tester.pumpWidget(
+      PolarisApp(
+        monitor: monitor,
+        github: _GitHubFixture(),
+        store: _MemoryStore(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('first'));
+    await tester.pumpAndSettle();
+
+    Finder icon(String kind) => find.byKey(ValueKey('status-icon-$kind'));
+    expect(icon('todo'), findsOneWidget);
+    expect(icon('inProgress'), findsOneWidget);
+    expect(icon('inReview'), findsOneWidget);
+    // Backlog and no status: the plain open-issue icon.
+    expect(icon('open'), findsNWidgets(2));
+    // No status pills in the rows any more; the name shows on hover.
+    expect(find.text('Todo'), findsNothing);
+    expect(find.byTooltip('In review'), findsOneWidget);
+  });
 }
 
 class _MemoryStore extends WatchStore {

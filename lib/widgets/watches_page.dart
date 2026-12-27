@@ -42,6 +42,7 @@ class _WatchesPageState extends State<WatchesPage> {
         builder: (context) => WatchEditor(
           github: widget.github,
           editing: editing,
+          defaultOwner: usualOwner(widget.monitor.watches),
           onSave: (watch) async {
             final watches = _watches;
             if (editing == null) {
@@ -244,6 +245,23 @@ class _Avatar extends StatelessWidget {
   }
 }
 
+/// The owner most watches belong to (e.g. "perfect-corp"), to prefill the
+/// repo search; the default watch's owner when there are none.
+String usualOwner(List<IssueWatch> watches) {
+  final counts = <String, int>{};
+  for (final watch in watches) {
+    counts.update(
+      watch.repository.split('/').first,
+      (count) => count + 1,
+      ifAbsent: () => 1,
+    );
+  }
+  if (counts.isEmpty) return defaultRepository.split('/').first;
+  return counts.entries
+      .reduce((best, entry) => entry.value > best.value ? entry : best)
+      .key;
+}
+
 /// Opens Add Watch straight away (the bottom bar's +); the new watch goes
 /// to the end of the list.
 Future<void> openAddWatch(
@@ -256,6 +274,7 @@ Future<void> openAddWatch(
     builder: (context) => WatchEditor(
       github: github,
       editing: null,
+      defaultOwner: usualOwner(monitor.watches),
       onSave: (watch) async {
         final watches = [...monitor.watches, watch];
         try {

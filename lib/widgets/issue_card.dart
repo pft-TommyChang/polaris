@@ -38,7 +38,11 @@ class IssueCard extends StatelessWidget {
     this.reorderIndex,
     this.cardHeight = ViewSettings.defaultCardHeight,
     this.showCounts = false,
+    this.animateHeight = true,
   });
+
+  /// Off for Full Page cards, whose height follows the window as it resizes.
+  final bool animateHeight;
 
   /// Whole card height (Settings → Card height); the chart gets what the
   /// header, tag row and footer leave.
@@ -124,6 +128,7 @@ class IssueCard extends StatelessWidget {
     }
 
     final dark = theme.brightness == Brightness.dark;
+    final chartHeight = cardHeight - 2 * _bannerHeight - _tagRowHeight;
     final cardBackground = dark ? const Color(0xff212121) : Colors.white;
     final headerBackground = dark ? Colors.black54 : const Color(0xffdce7f3);
     final footerBackground = dark ? Colors.black54 : const Color(0xffedf2f8);
@@ -300,54 +305,65 @@ class IssueCard extends StatelessWidget {
                 ),
               ),
             ),
-            if (!collapsed)
-              Ink(
+            // Collapse / expand and height changes slide, like Sirius' card
+            // AnimatedContainer. The chart keeps its full height inside and
+            // is clipped, so bars don't squash mid-animation.
+            AnimatedContainer(
+              key: const ValueKey('card-chart'),
+              duration: animateHeight
+                  ? const Duration(milliseconds: 200)
+                  : Duration.zero,
+              curve: Curves.easeInOut,
+              height: collapsed ? 0 : chartHeight,
+              clipBehavior: Clip.hardEdge,
+              decoration: BoxDecoration(
                 color: dark ? null : const Color(0xfff1f4f8),
-                child: SizedBox(
-                  height: cardHeight - 2 * _bannerHeight - _tagRowHeight,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
-                    child: visible.isEmpty
-                        ? Center(
-                            child: Text(
-                              repo.snapshot == null
-                                  ? (repo.error == null
-                                        ? 'Loading open issues…'
-                                        : 'Unable to load open issues')
-                                  : allHidden
-                                  ? 'All statuses hidden'
-                                  : 'No matching open issues',
-                            ),
-                          )
-                        : Row(
-                            children: [
-                              for (final group in visible)
-                                Expanded(
-                                  child: _MemberBar(
-                                    key: ValueKey(group.watch),
-                                    group: group,
-                                    maxCount: maxCount,
-                                    statusOrder: counts.keys,
-                                    showCounts: showCounts,
-                                    onTap: () {
-                                      final watch = group.watch;
-                                      if (watch.assignee?.isNotEmpty == true) {
-                                        openGitHub(
-                                          watch.urlWithoutStatuses(
-                                            hiddenInRepo,
-                                          ),
-                                        );
-                                      } else {
-                                        onOpenGroup(watch, hiddenInRepo);
-                                      }
-                                    },
-                                  ),
-                                ),
-                            ],
+              ),
+              child: OverflowBox(
+                alignment: Alignment.topCenter,
+                minHeight: chartHeight,
+                maxHeight: chartHeight,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
+                  child: visible.isEmpty
+                      ? Center(
+                          child: Text(
+                            repo.snapshot == null
+                                ? (repo.error == null
+                                      ? 'Loading open issues…'
+                                      : 'Unable to load open issues')
+                                : allHidden
+                                ? 'All statuses hidden'
+                                : 'No matching open issues',
                           ),
-                  ),
+                        )
+                      : Row(
+                          children: [
+                            for (final group in visible)
+                              Expanded(
+                                child: _MemberBar(
+                                  key: ValueKey(group.watch),
+                                  group: group,
+                                  maxCount: maxCount,
+                                  statusOrder: counts.keys,
+                                  showCounts: showCounts,
+                                  onTap: () {
+                                    final watch = group.watch;
+                                    if (watch.assignee?.isNotEmpty == true) {
+                                      openGitHub(
+                                        watch.urlWithoutStatuses(hiddenInRepo),
+                                      );
+                                    } else {
+                                      onOpenGroup(watch, hiddenInRepo);
+                                    }
+                                  },
+                                ),
+                              ),
+                          ],
+                        ),
                 ),
               ),
+            ),
             Ink(
               color: footerBackground,
               child: SizedBox(

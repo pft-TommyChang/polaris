@@ -1,14 +1,15 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../github_issues.dart';
 import '../issue_monitor.dart';
 import 'github_link.dart';
+import 'label_filter_page.dart';
 import 'label_pill.dart';
-import 'status_style.dart';
 
-class IssueListPage extends StatelessWidget {
+class IssueListPage extends StatefulWidget {
   IssueListPage({
     super.key,
     required this.monitor,
@@ -36,13 +37,29 @@ class IssueListPage extends StatelessWidget {
   /// Checked labels per repo key, from each card's label filter.
   final Map<String, Set<String>> labelFilters;
 
+  @override
+  State<IssueListPage> createState() => _IssueListPageState();
+}
+
+class _IssueListPageState extends State<IssueListPage> {
+  IssueMonitor get monitor => widget.monitor;
+  GitHubIssues get github => widget.github;
+  List<IssueWatch> get watches => widget.watches;
+  Set<String> get hiddenStatuses => widget.hiddenStatuses;
+  Map<String, Set<String>> get labelFilters => widget.labelFilters;
+
+  /// The page's Tags row: selected tags (`''` = no labels); `null` = all.
+  /// Only for this visit; nothing is saved.
+  Set<String>? _tags;
+
   /// GitHub search for the page; spans every repo when there are several.
   Uri get _searchUrl {
     if (watches.length == 1) {
       final watch = watches.single;
       return withLabelQuery(
         watch.urlWithoutStatuses(hiddenStatuses),
-        labelFilters[watch.repoKey],
+        // The Tags row narrows the card's tags further.
+        _tags ?? labelFilters[watch.repoKey],
       );
     }
     return Uri.https('github.com', '/issues', {
@@ -67,11 +84,20 @@ class IssueListPage extends StatelessWidget {
             (watch: watch, result: monitor.resultFor(watch)),
         ];
         final loaded = groups.every((group) => group.result.snapshot != null);
+        // Tags row choices: every tag on the issues the page could show.
+        final tagOptions = tagOptionsFor([
+          for (final group in groups)
+            ...?group.result.snapshot
+                ?.withoutStatuses(hiddenStatuses)
+                .withLabels(labelFilters[group.watch.repoKey])
+                .issues,
+        ]);
         final sections = [
           for (final group in groups)
             if (group.result.snapshot
                     ?.withoutStatuses(hiddenStatuses)
                     .withLabels(labelFilters[group.watch.repoKey])
+                    .withLabels(_tags)
                 case final snapshot? when snapshot.issues.isNotEmpty)
               (
                 repository: group.watch.repository,
@@ -96,19 +122,6 @@ class IssueListPage extends StatelessWidget {
               (repository: section.repository, issue: issue),
           ],
         ];
-        final labelFiltered = watches.any(
-          (watch) => labelFilters.containsKey(watch.repoKey),
-        );
-        final statusLabel = watch.status == null && hiddenStatuses.isNotEmpty
-            ? 'Filtered statuses'
-            : watch.status == null
-            ? null
-            : watch.statusLabel;
-        final filterLabel = [
-          ?statusLabel,
-          if (labelFiltered) 'Filtered labels',
-        ].join(' · ');
-
         return Scaffold(
           appBar: AppBar(
             title: Text(switch (watch.assignee) {
@@ -157,10 +170,6 @@ class IssueListPage extends StatelessWidget {
                           _BoxHeader(
                             palette: palette,
                             count: snapshot == null ? null : count,
-                            filterLabel: filterLabel.isEmpty
-                                ? null
-                                : filterLabel,
-                            filterStatus: watch.status,
                             scope: grouped
                                 ? plural(watches.length, 'repo')
                                 : watch.repoName,
@@ -168,7 +177,15 @@ class IssueListPage extends StatelessWidget {
                                 .map((watch) => watch.repository)
                                 .join('\n'),
                             refreshing: monitor.refreshing,
+                            onRefresh: monitor.refresh,
                           ),
+                          if (tagOptions.isNotEmpty)
+                            _TagBar(
+                              palette: palette,
+                              options: tagOptions,
+                              selected: _tags,
+                              onChanged: (tags) => setState(() => _tags = tags),
+                            ),
                           if (snapshot == null)
                             Expanded(
                               child: Center(
@@ -244,6 +261,7 @@ class _GitHubPalette {
     required this.text,
     required this.muted,
     required this.open,
+    required this.done,
     required this.link,
   });
 
@@ -257,6 +275,7 @@ class _GitHubPalette {
           text: Color(0xfff0f6fc),
           muted: Color(0xff9198a1),
           open: Color(0xff3fb950),
+          done: Color(0xffab7df8),
           link: Color(0xff4493f8),
         )
       : const _GitHubPalette(
@@ -267,6 +286,7 @@ class _GitHubPalette {
           text: Color(0xff1f2328),
           muted: Color(0xff59636e),
           open: Color(0xff1a7f37),
+          done: Color(0xff8250df),
           link: Color(0xff0969da),
         );
 
@@ -277,27 +297,170 @@ class _GitHubPalette {
   final Color text;
   final Color muted;
   final Color open;
+
+  /// Closed-as-done purple, as on GitHub.
+  final Color done;
   final Color link;
+}
+
+/// The Tags row under the box header: tap a tag to select or unselect it;
+/// All / Clear at the end. [selected] `null` means every tag.
+class _TagBar extends StatelessWidget {
+  const _TagBar({
+    required this.palette,
+    required this.options,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  final _GitHubPalette palette;
+  final List<TagOption> options;
+  final Set<String>? selected;
+  final ValueChanged<Set<String>?> onChanged;
+
+  void _toggle(String tag) {
+    final all = {for (final option in options) option.name};
+    final next = {...selected ?? all};
+    if (!next.remove(tag)) next.add(tag);
+    onChanged(all.every(next.contains) ? null : next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = this.selected;
+    // Small icon buttons under the "Tags" label: All and Clear.
+    Widget action(
+      String key,
+      IconData icon,
+      String label,
+      VoidCallback? onPressed,
+    ) => Tooltip(
+      message: label,
+      child: InkResponse(
+        key: ValueKey(key),
+        onTap: onPressed,
+        radius: 12,
+        child: Padding(
+          padding: const EdgeInsets.all(3),
+          child: Icon(
+            icon,
+            size: 16,
+            // Enabled: white (the page's text color; dark text in light mode).
+            color: onPressed == null
+                ? palette.muted.withValues(alpha: 0.4)
+                : palette.text,
+          ),
+        ),
+      ),
+    );
+    return Container(
+      decoration: BoxDecoration(
+        color: palette.headerBackground,
+        border: Border(top: BorderSide(color: palette.border)),
+      ),
+      padding: const EdgeInsets.fromLTRB(14, 5, 10, 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // "Tags" with All / Clear below it; the tags get the full width.
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                height: 23,
+                child: Row(
+                  children: [
+                    Icon(Icons.sell_outlined, size: 14, color: palette.muted),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Tags',
+                      style: TextStyle(
+                        color: palette.muted,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Row(
+                children: [
+                  action(
+                    'issue-tags-all',
+                    Icons.done_all,
+                    'Select all tags',
+                    selected == null ? null : () => onChanged(null),
+                  ),
+                  const SizedBox(width: 4),
+                  action(
+                    'issue-tags-clear',
+                    // The undo of done_all: a check mark struck through.
+                    Icons.remove_done,
+                    'Clear all tags',
+                    selected?.isEmpty == true ? null : () => onChanged({}),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            // Wraps onto more lines when the tags don't fit.
+            child: Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Wrap(
+                key: const ValueKey('issue-tags'),
+                spacing: 4,
+                runSpacing: 4,
+                children: [
+                  for (final option in options)
+                    GestureDetector(
+                      key: ValueKey('issue-tag-${option.name}'),
+                      onTap: () => _toggle(option.name),
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: Opacity(
+                          opacity:
+                              selected == null || selected.contains(option.name)
+                              ? 1
+                              : 0.35,
+                          child: LabelPill(
+                            name: option.name.isEmpty
+                                ? 'No labels'
+                                : option.name,
+                            hex: option.name.isEmpty ? null : option.color,
+                            dark: palette.dark,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _BoxHeader extends StatelessWidget {
   const _BoxHeader({
     required this.palette,
     required this.count,
-    required this.filterLabel,
-    required this.filterStatus,
     required this.scope,
     required this.scopeTooltip,
     required this.refreshing,
+    required this.onRefresh,
   });
 
   final _GitHubPalette palette;
   final int? count;
-  final String? filterLabel;
-  final String? filterStatus;
   final String scope;
   final String scopeTooltip;
   final bool refreshing;
+  final VoidCallback onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -320,15 +483,6 @@ class _BoxHeader extends StatelessWidget {
             const SizedBox(width: 6),
             _CounterPill(count: count!, palette: palette),
           ],
-          if (filterLabel != null) ...[
-            const SizedBox(width: 10),
-            Icon((filterStatus ?? '').icon, size: 14, color: palette.muted),
-            const SizedBox(width: 4),
-            Text(
-              filterLabel!,
-              style: TextStyle(color: palette.muted, fontSize: 13),
-            ),
-          ],
           const SizedBox(width: 12),
           Expanded(
             child: Tooltip(
@@ -342,13 +496,27 @@ class _BoxHeader extends StatelessWidget {
               ),
             ),
           ),
-          if (refreshing) ...[
-            const SizedBox(width: 8),
-            const SizedBox.square(
-              dimension: 13,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-          ],
+          const SizedBox(width: 4),
+          // Reload; a small spinner while refreshing.
+          SizedBox.square(
+            dimension: 24,
+            child: refreshing
+                ? const Center(
+                    child: SizedBox.square(
+                      dimension: 13,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  )
+                : IconButton(
+                    key: const ValueKey('issue-list-refresh'),
+                    tooltip: 'Refresh',
+                    onPressed: onRefresh,
+                    padding: EdgeInsets.zero,
+                    iconSize: 16,
+                    color: palette.muted,
+                    icon: const Icon(Icons.refresh),
+                  ),
+          ),
         ],
       ),
     );
@@ -446,7 +614,12 @@ class _IssueRowState extends State<_IssueRow> {
             children: [
               Padding(
                 padding: const EdgeInsets.only(top: 2),
-                child: Icon(Icons.adjust, size: 16, color: palette.open),
+                // Like GitHub: the status is the leading icon, not a tag.
+                child: Tooltip(
+                  // GitHub's own status name ("In review", not "Review").
+                  message: status ?? 'Open',
+                  child: _StatusIcon(status: status, palette: palette),
+                ),
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -482,7 +655,7 @@ class _IssueRowState extends State<_IssueRow> {
                         ),
                       ],
                     ),
-                    if (issue.labels.isNotEmpty || status != null) ...[
+                    if (issue.labels.isNotEmpty) ...[
                       const SizedBox(height: 6),
                       Wrap(
                         spacing: 4,
@@ -494,8 +667,6 @@ class _IssueRowState extends State<_IssueRow> {
                               hex: issue.labelColors[label],
                               dark: palette.dark,
                             ),
-                          if (status != null)
-                            _StatusPill(status: status, palette: palette),
                         ],
                       ),
                     ],
@@ -615,35 +786,109 @@ class _AvatarStack extends StatelessWidget {
   }
 }
 
-/// Project status (Todo / In review…), shown as a neutral outlined pill.
-class _StatusPill extends StatelessWidget {
-  const _StatusPill({required this.status, required this.palette});
+/// An issue's project status drawn the way GitHub's issue list does: a
+/// ring that fills as work progresses (Draft dashed, Backlog dotted, Todo ¼,
+/// In progress ½, In review ¾, Done a purple check). No status, or one
+/// GitHub doesn't ship, shows the plain open-issue icon.
+class _StatusIcon extends StatelessWidget {
+  const _StatusIcon({required this.status, required this.palette});
 
-  final String status;
+  final String? status;
   final _GitHubPalette palette;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
-    decoration: BoxDecoration(
-      border: Border.all(color: palette.border),
-      borderRadius: BorderRadius.circular(12),
-    ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(status.icon, size: 12, color: palette.muted),
-        const SizedBox(width: 4),
-        Text(
-          status.statusLabel,
-          style: TextStyle(
-            color: palette.muted,
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-            height: 1.4,
-          ),
-        ),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final kind = switch (status?.toLowerCase()) {
+      'draft' => _StatusKind.draft,
+      'todo' => _StatusKind.todo,
+      'in progress' => _StatusKind.inProgress,
+      'in review' => _StatusKind.inReview,
+      'done' => _StatusKind.done,
+      _ => _StatusKind.open, // Backlog, none, or a custom status
+    };
+    final color = switch (kind) {
+      _StatusKind.draft => palette.muted,
+      _StatusKind.done => palette.done,
+      _ => palette.open,
+    };
+    return SizedBox.square(
+      key: ValueKey('status-icon-${kind.name}'),
+      dimension: 16,
+      child: CustomPaint(painter: _StatusPainter(kind, color)),
+    );
+  }
+}
+
+enum _StatusKind { open, draft, todo, inProgress, inReview, done }
+
+class _StatusPainter extends CustomPainter {
+  const _StatusPainter(this.kind, this.color);
+
+  final _StatusKind kind;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final ring = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    final fill = Paint()..color = color;
+    const radius = 6.5;
+
+    if (kind == _StatusKind.draft) {
+      // Dashed ring: 12 short arcs.
+      const dashes = 12;
+      const sweep = 2 * math.pi / dashes;
+      for (var i = 0; i < dashes; i++) {
+        canvas.drawArc(
+          Rect.fromCircle(center: center, radius: radius),
+          i * sweep,
+          sweep * 0.55,
+          false,
+          ring,
+        );
+      }
+      return;
+    }
+    canvas.drawCircle(center, radius, ring);
+    switch (kind) {
+      case _StatusKind.open:
+        canvas.drawCircle(center, 1.6, fill);
+      case _StatusKind.todo || _StatusKind.inProgress || _StatusKind.inReview:
+        final fraction = switch (kind) {
+          _StatusKind.todo => 0.25,
+          _StatusKind.inProgress => 0.5,
+          _ => 0.75,
+        };
+        canvas.drawArc(
+          Rect.fromCircle(center: center, radius: 3.6),
+          -math.pi / 2,
+          2 * math.pi * fraction,
+          true,
+          fill,
+        );
+      case _StatusKind.done:
+        final check = Path()
+          ..moveTo(center.dx - 3, center.dy)
+          ..lineTo(center.dx - 0.8, center.dy + 2.2)
+          ..lineTo(center.dx + 3.2, center.dy - 2.2);
+        canvas.drawPath(
+          check,
+          Paint()
+            ..color = color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.6
+            ..strokeCap = StrokeCap.round
+            ..strokeJoin = StrokeJoin.round,
+        );
+      case _StatusKind.draft:
+        break;
+    }
+  }
+
+  @override
+  bool shouldRepaint(_StatusPainter old) =>
+      old.kind != kind || old.color != color;
 }

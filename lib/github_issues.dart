@@ -420,16 +420,46 @@ class GitHubIssues {
         ? url!.pathSegments
         : const <String>[];
     final address = segments.length >= 2 ? segments.take(2).join('/') : term;
-    if (RegExp(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$').hasMatch(address)) {
-      return _api('repos/$address', (json) => _repositoryNames([json]));
+
+    // "owner/" lists that owner's repos.
+    final owner = RegExp(r'^([A-Za-z0-9_.-]+)/$').firstMatch(address);
+    if (owner != null) {
+      return _searchRepositories('user:${owner.group(1)}');
     }
 
-    return _api(
-      'search/repositories',
-      (json) => _repositoryNames(json['items'] as List),
-      fields: {'q': '$term in:name', 'per_page': '40'},
-    );
+    // "owner/name": that exact repo first (if it exists), then the owner's
+    // other repos named like it — "perfect-corp/ycv" also lists ycvbeauty.
+    final full = RegExp(
+      r'^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)$',
+    ).firstMatch(address);
+    if (full != null) {
+      return _exactThenSimilar(
+        address,
+        '${full.group(2)} in:name user:${full.group(1)}',
+      );
+    }
+
+    return _searchRepositories('$term in:name');
   }
+
+  Future<List<String>> _exactThenSimilar(String address, String query) async {
+    final exact = _api('repos/$address', (json) => _repositoryNames([json]))
+        .catchError(
+          (Object _) => const <String>[],
+          test: (error) =>
+              error is GitHubFailure && error.problem == GitHubProblem.noAccess,
+        );
+    final similar = _searchRepositories(query);
+    // Both requests run at once; Future.wait watches both for errors.
+    final [found, named] = await Future.wait([exact, similar]);
+    return {...found, ...named}.toList();
+  }
+
+  Future<List<String>> _searchRepositories(String query) => _api(
+    'search/repositories',
+    (json) => _repositoryNames(json['items'] as List),
+    fields: {'q': query, 'sort': 'updated', 'per_page': '40'},
+  );
 
   List<String> _repositoryNames(List<dynamic> entries) => [
     for (final repo in entries)

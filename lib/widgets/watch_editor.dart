@@ -9,10 +9,14 @@ class WatchEditor extends StatefulWidget {
     required this.github,
     required this.editing,
     required this.onSave,
+    this.defaultOwner,
   });
 
   final GitHubIssues github;
   final IssueWatch? editing;
+
+  /// Prefilled as "owner/" in the repo search (e.g. perfect-corp).
+  final String? defaultOwner;
   final Future<String?> Function(IssueWatch) onSave;
 
   @override
@@ -42,6 +46,11 @@ class _WatchEditorState extends State<WatchEditor> {
         title: 'Choose repo',
         searchHint: 'Repo name or owner/repo',
         load: widget.github.repositories,
+        initialText: switch (_repository?.split('/').first ??
+            widget.defaultOwner) {
+          null => '',
+          final owner => '$owner/',
+        },
       ),
     );
     if (!mounted || repository == null || repository == _repository) return;
@@ -166,18 +175,22 @@ class _ChoiceDialog extends StatefulWidget {
     required this.title,
     required this.searchHint,
     required this.load,
+    this.initialText = '',
   });
 
   final String title;
   final String searchHint;
   final Future<List<String>> Function(String) load;
 
+  /// Prefilled search text, cursor at the end (e.g. "perfect-corp/").
+  final String initialText;
+
   @override
   State<_ChoiceDialog> createState() => _ChoiceDialogState();
 }
 
 class _ChoiceDialogState extends State<_ChoiceDialog> {
-  final _search = TextEditingController();
+  late final _search = TextEditingController(text: widget.initialText);
   late Future<List<String>> _results = widget.load('');
 
   void _submit(String search) => setState(() => _results = widget.load(search));

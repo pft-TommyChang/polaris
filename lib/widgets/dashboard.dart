@@ -259,6 +259,7 @@ class _DashboardState extends State<Dashboard> {
         child: IssueCard(
           reorderIndex: pageHeight == null ? index : null,
           cardHeight: pageHeight ?? widget.settings.value.cardHeight,
+          animateHeight: pageHeight == null,
           showCounts: widget.settings.value.showCounts,
           repo: repoResult.withLabels(tagFilter),
           allIssues: repoIssues,
