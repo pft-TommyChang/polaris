@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../github_issues.dart';
 import '../issue_monitor.dart';
 import '../watch_store.dart';
+import 'github_help.dart';
 import 'watch_editor.dart';
 import 'toast.dart';
 
@@ -24,7 +25,13 @@ class WatchesPage extends StatefulWidget {
 }
 
 class _WatchesPageState extends State<WatchesPage> {
-  late Future<GitHubUser> _user = widget.github.currentUser();
+  late Future<GitHubUser> _user = _loadUser();
+
+  /// Rechecks the account, remembering it so the next visit to this page
+  /// shows it right away instead of a loading row.
+  Future<GitHubUser> _loadUser() => widget.github.currentUser().then(
+    (user) => _accountCache[widget.github] = user,
+  );
   bool _saving = false;
 
   List<IssueWatch> get _watches => widget.monitor.watches.toList();
@@ -93,15 +100,30 @@ class _WatchesPageState extends State<WatchesPage> {
               children: [
                 FutureBuilder<GitHubUser>(
                   future: _user,
+                  // Last known account while the recheck runs.
+                  initialData: _accountCache[widget.github],
                   builder: (context, snapshot) => ListTile(
+                    key: const ValueKey('account-row'),
+                    // Signed out or gh missing: tap for step-by-step help.
+                    onTap: switch (snapshot.error) {
+                      final GitHubFailure failure => () => showGitHubHelp(
+                        context,
+                        failure: failure,
+                        github: widget.github,
+                        onCheckAgain: () => setState(() => _user = _loadUser()),
+                      ),
+                      _ => null,
+                    },
                     leading: _Avatar(
                       url: snapshot.data?.avatarUrl,
                       loading:
-                          snapshot.connectionState == ConnectionState.waiting,
+                          snapshot.connectionState == ConnectionState.waiting &&
+                          !snapshot.hasData,
                     ),
                     title: Text(snapshot.data?.login ?? 'GitHub CLI'),
                     subtitle: Text(
-                      snapshot.connectionState == ConnectionState.waiting
+                      snapshot.connectionState == ConnectionState.waiting &&
+                              !snapshot.hasData
                           ? 'Checking GitHub account…'
                           : _accountMessage(snapshot),
                     ),
@@ -109,8 +131,7 @@ class _WatchesPageState extends State<WatchesPage> {
                       visualDensity: VisualDensity.compact,
                       tooltip: 'Recheck GitHub sign-in',
                       icon: const Icon(Icons.refresh),
-                      onPressed: () =>
-                          setState(() => _user = widget.github.currentUser()),
+                      onPressed: () => setState(() => _user = _loadUser()),
                     ),
                   ),
                 ),
@@ -175,6 +196,9 @@ class _WatchesPageState extends State<WatchesPage> {
     };
   }
 }
+
+/// Last account loaded per GitHub client, for the next visit to the page.
+final _accountCache = Expando<GitHubUser>('account');
 
 /// The gh account's avatar in a fixed 32 px slot, so the row doesn't shift
 /// when it loads: a gray placeholder circle while loading, the plain

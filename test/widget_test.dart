@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:polaris/github_issues.dart';
 import 'package:polaris/issue_monitor.dart';
@@ -397,6 +398,11 @@ void main() {
 
       final barTap = find.descendant(of: bar, matching: find.byType(InkWell));
       expect(tester.widget<InkWell>(barTap).hoverColor, Colors.transparent);
+      // Press feedback stays on the bar (no ripple across the column).
+      expect(
+        tester.widget<InkWell>(barTap).splashFactory,
+        NoSplash.splashFactory,
+      );
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: Offset.zero);
       await mouse.moveTo(todo.center);
@@ -734,9 +740,7 @@ void main() {
     expect(store.watches, monitor.watches);
   });
 
-  testWidgets('card right-click menu clones, adds by tags and removes', (
-    tester,
-  ) async {
+  testWidgets('card right-click menu clones and removes', (tester) async {
     await tester.binding.setSurfaceSize(const Size(420, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final store = _MemoryStore();
@@ -771,12 +775,12 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    // Sirius' order: Clone, Add by tags…, separator, Remove.
+    // Clone, separator, Remove.
     await tester.tap(
       find.byKey(const ValueKey('example/first#iOS~0')),
       buttons: kSecondaryButton,
     );
-    expect(contextMenu.labels, ['Clone', 'Add by tags…', null, 'Remove']);
+    expect(contextMenu.labels, ['Clone', null, 'Layout', null, 'Remove']);
     await menu('Clone');
     expect(monitor.watches, [
       const IssueWatch.tagged('example/first', {'iOS'}),
@@ -785,23 +789,8 @@ void main() {
     expect(store.watches, monitor.watches);
     expect(find.byKey(const ValueKey('example/first#iOS~1')), findsOneWidget);
 
-    await menu('Add by tags…');
-    expect(find.text('Add Card'), findsOneWidget);
-    final add = find.byKey(const ValueKey('label-apply'));
-    expect(tester.widget<IconButton>(add).onPressed, isNull);
-    await tester.tap(find.byKey(const ValueKey('label-toggle-bug')));
-    await tester.pump();
-    await tester.tap(add);
-    await tester.pumpAndSettle();
-    expect(monitor.watches, [
-      const IssueWatch.tagged('example/first', {'iOS'}),
-      const IssueWatch.tagged('example/first', {'bug'}),
-      const IssueWatch.tagged('example/first', {'iOS'}),
-    ]);
-
     await menu('Remove');
     expect(monitor.watches, [
-      const IssueWatch.tagged('example/first', {'bug'}),
       const IssueWatch.tagged('example/first', {'iOS'}),
     ]);
     expect(store.watches, monitor.watches);
@@ -1053,6 +1042,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(placeholder, findsNothing);
     expect(tester.getTopLeft(find.text('example-user')), loadingTitle);
+
+    // Next visit: the cached account shows at once while it's rechecked.
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    final recheck = Completer<GitHubUser>();
+    github.user = recheck.future;
+    await tester.tap(find.byTooltip('Watches'));
+    await tester.pumpAndSettle();
+    expect(placeholder, findsNothing);
+    expect(find.text('example-user'), findsOneWidget);
+    expect(find.text('Checking GitHub account…'), findsNothing);
+    recheck.complete((login: 'example-user', avatarUrl: null));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('top bar filter and refresh show no hover tooltips', (
@@ -1085,6 +1087,187 @@ void main() {
         findsNothing,
       );
     }
+  });
+
+  testWidgets('a mouse wheel or drag scrolls an overflowing tag row', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final monitor = IssueMonitor(
+      openIssues: (_) async => IssueSnapshot([
+        for (var i = 0; i < 12; i++)
+          _issue(i, 'Issue $i', labels: ['long-tag-name-$i']),
+      ]),
+      watches: [const IssueWatch.tagged('example/first')],
+    );
+    await tester.pumpWidget(
+      PolarisApp(
+        monitor: monitor,
+        github: _GitHubFixture(),
+        store: _MemoryStore(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Expand "All tags" into far more pills than fit.
+    await tester.tap(find.byKey(const ValueKey('tag-pill-all')));
+    await tester.pumpAndSettle();
+
+    final row = find.byKey(const ValueKey('tag-pills'));
+    ScrollPosition rowPosition() => tester
+        .state<ScrollableState>(
+          find.descendant(of: row, matching: find.byType(Scrollable)),
+        )
+        .position;
+    final cardList = tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position;
+    expect(rowPosition().maxScrollExtent, greaterThan(0));
+    expect(rowPosition().pixels, 0);
+
+    // Vertical wheel over the row scrolls it sideways, not the card list.
+    final mouse = TestPointer(1, PointerDeviceKind.mouse);
+    await tester.sendEventToBinding(mouse.hover(tester.getCenter(row)));
+    await tester.sendEventToBinding(mouse.scroll(const Offset(0, 60)));
+    await tester.pump();
+    expect(rowPosition().pixels, 60);
+    expect(cardList.pixels, 0);
+
+    // Dragging with the mouse scrolls it too.
+    await tester.dragFrom(
+      tester.getCenter(row),
+      const Offset(-40, 0),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(rowPosition().pixels, greaterThan(60));
+  });
+
+  testWidgets('signed out: strip opens help; signing in refreshes by itself', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(420, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final github = _SignInGitHub();
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    final monitor = IssueMonitor(
+      openIssues: (_) async {
+        if (!github.signedIn) {
+          throw GitHubFailure.fromOutput(
+            'To get started with GitHub CLI, please run:  gh auth login',
+          );
+        }
+        return IssueSnapshot([_issue(1, 'One')]);
+      },
+      watches: [const IssueWatch.tagged('example/first')],
+    );
+    await tester.pumpWidget(
+      PolarisApp(monitor: monitor, github: github, store: _MemoryStore()),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Signed out · run gh auth login'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('refresh-warning')));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in to GitHub CLI'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('copy-gh auth login')));
+    await tester.pump();
+    expect(copied, 'gh auth login');
+    await tester.tap(find.byKey(const ValueKey('help-open-terminal')));
+    await tester.pump();
+    expect(github.terminalOpened, isTrue);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    // Still signed out: the periodic check changes nothing.
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+    expect(find.text('Signed out · run gh auth login'), findsOneWidget);
+
+    // Sign in from Terminal; the next check refreshes on its own.
+    github.signedIn = true;
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+    expect(find.text('Signed out · run gh auth login'), findsNothing);
+    expect(monitor.resultFor(const IssueWatch('example/first')).count, 1);
+  });
+
+  testWidgets('card menu Layout: Sirius heights and Full Page', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(420, 700));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final store = _MemoryStore();
+    final contextMenu = _FakeContextMenu();
+    final monitor = IssueMonitor(
+      openIssues: (_) async => IssueSnapshot([_issue(1, 'One')]),
+      watches: [
+        const IssueWatch.tagged('example/first'),
+        const IssueWatch.tagged('example/second'),
+      ],
+    );
+    await tester.pumpWidget(
+      PolarisApp(
+        monitor: monitor,
+        github: _GitHubFixture(),
+        store: store,
+        contextMenu: contextMenu,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final first = find.byKey(const ValueKey('example/first~0'));
+    final second = find.byKey(const ValueKey('example/second~0'));
+    Future<void> menu(String path) async {
+      await tester.tap(first, buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      contextMenu.select(path);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(first, buttons: kSecondaryButton);
+    expect(contextMenu.item('Layout/Normal').checked, isTrue);
+    expect(contextMenu.item('Layout/Full Page').checked, isFalse);
+    // Card height + its 4 px top and bottom margins.
+    expect(tester.getSize(first).height, 220 + 8);
+
+    await menu('Layout/Large');
+    expect(tester.getSize(first).height, 300 + 8);
+    expect(store.viewSettings?.cardHeight, 300);
+
+    // Full Page: one card filling the space, ← / → flip between cards.
+    await menu('Layout/Full Page');
+    expect(store.viewSettings?.fullPage, isTrue);
+    expect(find.byKey(const ValueKey('card-pager')), findsOneWidget);
+    expect(tester.getSize(first).height, greaterThan(400));
+    expect(second, findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(second, findsOneWidget);
+    expect(first, findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(first, findsOneWidget);
+
+    // Picking a height leaves Full Page.
+    await menu('Layout/Tiny');
+    expect(find.byKey(const ValueKey('card-pager')), findsNothing);
+    expect(tester.getSize(first).height, 180 + 8);
+    expect(store.viewSettings?.fullPage, isFalse);
   });
 }
 
@@ -1171,7 +1354,7 @@ GitHubIssue _issue(
 class _SlowUserGitHub extends _GitHubFixture {
   _SlowUserGitHub(this.user);
 
-  final Future<GitHubUser> user;
+  Future<GitHubUser> user;
 
   @override
   Future<GitHubUser> currentUser() => user;
@@ -1186,6 +1369,33 @@ class _FakeContextMenu implements ContextMenu {
   @override
   void show(List<ContextMenuItem?> items) => this.items = items;
 
-  void select(String label) =>
-      items.firstWhere((item) => item?.label == label)!.onSelected();
+  /// [path] is a label, or "Submenu/Label" for a submenu entry.
+  ContextMenuItem item(String path) {
+    var level = items;
+    late ContextMenuItem found;
+    for (final label in path.split('/')) {
+      found = level.firstWhere((item) => item?.label == label)!;
+      level = found.submenu ?? const [];
+    }
+    return found;
+  }
+
+  void select(String path) => item(path).onSelected!();
+}
+
+/// gh that is signed out until the test signs in.
+class _SignInGitHub extends _GitHubFixture {
+  bool signedIn = false;
+  bool terminalOpened = false;
+
+  @override
+  Future<GitHubUser> currentUser() async {
+    if (!signedIn) {
+      throw GitHubFailure.fromOutput('please run:  gh auth login');
+    }
+    return (login: 'example-user', avatarUrl: null);
+  }
+
+  @override
+  Future<bool> openTerminal() async => terminalOpened = true;
 }

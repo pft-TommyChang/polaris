@@ -273,12 +273,34 @@ class IssueSnapshot {
       : this;
 }
 
+/// What went wrong talking to GitHub; picks the help steps shown for it.
+enum GitHubProblem {
+  /// Connection, timeout or server trouble; clears up by itself.
+  network,
+  rateLimit,
+
+  /// gh has no (valid) sign-in: run `gh auth login`.
+  signedOut,
+
+  /// The organization enforces SAML SSO and the token isn't authorized.
+  sso,
+
+  /// Signed in, but the repo is missing or not readable by this account.
+  noAccess,
+
+  /// The gh command isn't installed.
+  ghMissing,
+
+  /// gh is installed but couldn't be started.
+  ghBroken,
+}
+
 class GitHubFailure implements Exception {
   const GitHubFailure(
     this.message, {
     this.httpStatus,
     this.summary = "Can't reach GitHub",
-    this.isAccountIssue = false,
+    this.problem = GitHubProblem.network,
   });
 
   final String message;
@@ -287,9 +309,22 @@ class GitHubFailure implements Exception {
   /// Short one-line form of [message] for the status strip.
   final String summary;
 
+  final GitHubProblem problem;
+
   /// True for sign-in, permission, or gh setup problems the user must fix;
   /// false for transient network / server problems.
-  final bool isAccountIssue;
+  bool get isAccountIssue => switch (problem) {
+    GitHubProblem.network || GitHubProblem.rateLimit => false,
+    _ => true,
+  };
+
+  /// Fixed by installing gh or signing in, which Polaris can detect itself.
+  bool get needsSignIn => switch (problem) {
+    GitHubProblem.signedOut ||
+    GitHubProblem.ghMissing ||
+    GitHubProblem.ghBroken => true,
+    _ => false,
+  };
 
   factory GitHubFailure.fromOutput(String output) {
     final message = output.toLowerCase();
@@ -301,6 +336,7 @@ class GitHubFailure implements Exception {
         'GitHub rate limit reached. Please try again later.',
         httpStatus: status,
         summary: 'GitHub rate limit reached',
+        problem: GitHubProblem.rateLimit,
       );
     }
     if (message.contains('gh auth login') ||
@@ -310,7 +346,17 @@ class GitHubFailure implements Exception {
         'Run gh auth login in Terminal, then refresh.',
         httpStatus: status,
         summary: 'Signed out · run gh auth login',
-        isAccountIssue: true,
+        problem: GitHubProblem.signedOut,
+      );
+    }
+    // e.g. "Resource protected by organization SAML enforcement" (403).
+    if (message.contains('saml') || message.contains('single sign-on')) {
+      return GitHubFailure(
+        'The organization requires SSO. Authorize your GitHub CLI sign-in '
+        'for it, then refresh.',
+        httpStatus: status,
+        summary: 'SSO authorization needed',
+        problem: GitHubProblem.sso,
       );
     }
     if (status == 403 || status == 404 || status == 422) {
@@ -318,7 +364,7 @@ class GitHubFailure implements Exception {
         'GitHub could not read this data. Make sure the repo exists and the signed-in account has read access.',
         httpStatus: status,
         summary: 'No read access to repo',
-        isAccountIssue: true,
+        problem: GitHubProblem.noAccess,
       );
     }
     return GitHubFailure(
@@ -330,6 +376,16 @@ class GitHubFailure implements Exception {
 
 class GitHubIssues {
   const GitHubIssues();
+
+  /// Opens the Terminal app, for the sign-in help's commands.
+  Future<bool> openTerminal() async {
+    try {
+      final result = await Process.run('/usr/bin/open', ['-a', 'Terminal']);
+      return result.exitCode == 0;
+    } on ProcessException {
+      return false;
+    }
+  }
 
   Future<bool> openInBrowser(Uri url) async {
     try {
@@ -421,7 +477,7 @@ class GitHubIssues {
       throw const GitHubFailure(
         'GitHub did not return issue statuses for this repo. Make sure the feature is enabled and the signed-in account has read access.',
         summary: 'Issue statuses unavailable',
-        isAccountIssue: true,
+        problem: GitHubProblem.noAccess,
       );
     }
   }
@@ -488,7 +544,7 @@ class GitHubIssues {
       throw const GitHubFailure(
         'Unable to start GitHub CLI (gh).',
         summary: 'GitHub CLI (gh) failed to start',
-        isAccountIssue: true,
+        problem: GitHubProblem.ghBroken,
       );
     }
 
@@ -546,7 +602,7 @@ class GitHubIssues {
     throw const GitHubFailure(
       'Run brew install gh in Terminal, then sign in to GitHub.',
       summary: 'GitHub CLI (gh) not installed',
-      isAccountIssue: true,
+      problem: GitHubProblem.ghMissing,
     );
   }
 }

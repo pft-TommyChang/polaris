@@ -35,28 +35,6 @@ void openTagList(
   );
 }
 
-/// Opens the tag list to pick tags for a new card on [repository]; the
-/// bottom Add button creates it through [onAdd].
-void openAddByTags(
-  BuildContext context, {
-  required String repository,
-  required List<GitHubIssue> issues,
-  required AddTagWatch onAdd,
-}) {
-  Navigator.of(context).push<void>(
-    MaterialPageRoute(
-      builder: (_) => LabelFilterPage(
-        repository: repository,
-        options: Future.value(tagOptionsFor(issues)),
-        issues: issues,
-        selected: const {},
-        onChanged: (_) {},
-        onConfirm: onAdd,
-      ),
-    ),
-  );
-}
-
 /// Labels found on [issues], most used first, then "No labels".
 List<TagOption> tagOptionsFor(List<GitHubIssue> issues) {
   final counts = <String, int>{};
@@ -95,7 +73,6 @@ class LabelFilterPage extends StatefulWidget {
     required this.onChanged,
     this.issues,
     this.onAddWatch,
-    this.onConfirm,
     this.carded = const {},
   });
 
@@ -110,9 +87,6 @@ class LabelFilterPage extends StatefulWidget {
   /// Tags that already have a card of their own on this repo; their button
   /// shows ✓ Card instead.
   final Set<String> carded;
-
-  /// Add mode: a bottom Add button creates a card from the checked tags.
-  final AddTagWatch? onConfirm;
 
   /// When given, the page shows how many of these issues the tags keep.
   final List<GitHubIssue>? issues;
@@ -160,18 +134,10 @@ class _LabelFilterPageState extends State<LabelFilterPage> {
   }
 
   /// The ✓ button: hands the checked tags to [LabelFilterPage.onChanged]
-  /// (or creates the card in add mode) and closes the page.
-  Future<void> _apply() async {
-    final selected = _selected;
-    final toast = toaster(context);
+  /// and closes the page.
+  void _apply() {
     Navigator.of(context).pop();
-    final onConfirm = widget.onConfirm;
-    if (onConfirm == null) {
-      widget.onChanged(selected);
-      return;
-    }
-    final error = await onConfirm(selected);
-    if (error != null) toast(error);
+    widget.onChanged(_selected);
   }
 
   void _toggle(String label) {
@@ -188,11 +154,11 @@ class _LabelFilterPageState extends State<LabelFilterPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.onConfirm == null ? 'Tags' : 'Add Card'),
+        title: const Text('Tags'),
         actions: [
           IconButton(
             key: const ValueKey('label-apply'),
-            tooltip: widget.onConfirm == null ? 'Apply' : 'Add card',
+            tooltip: 'Apply',
             icon: const Icon(Icons.check),
             // A watch on no tags would always be empty.
             onPressed: options == null || selected?.isEmpty == true

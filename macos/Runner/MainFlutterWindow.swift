@@ -13,13 +13,13 @@ class MainFlutterWindow: NSWindow {
     super.awakeFromNib()
 
     // FlutterAppDelegate renames the window to the bundle name while the app
-    // launches, so set the full title once launching has finished.
+    // launches, so set the title once launching has finished.
     NotificationCenter.default.addObserver(
       forName: NSApplication.didFinishLaunchingNotification,
       object: nil,
       queue: .main
     ) { [weak self] _ in
-      self?.title = "Polaris — GitHub Issue Monitor"
+      self?.title = "Polaris"
     }
 
     // Keep the native title bar and traffic lights like the Sirius dashboard.

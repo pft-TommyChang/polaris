@@ -4,6 +4,7 @@ class ViewSettings {
     this.refreshMinutes = defaultRefreshMinutes,
     this.cardHeight = defaultCardHeight,
     this.showCounts = false,
+    this.fullPage = false,
   });
 
   factory ViewSettings.fromJson(Map<String, dynamic> json) => ViewSettings(
@@ -16,6 +17,7 @@ class ViewSettings {
       _ => defaultCardHeight,
     },
     showCounts: json['showCounts'] == true,
+    fullPage: json['fullPage'] == true,
   );
 
   /// Auto-refresh choices in minutes; 0 turns auto-refresh off.
@@ -27,11 +29,22 @@ class ViewSettings {
   static const maxCardHeight = 400.0;
   static const defaultCardHeight = 220.0;
 
+  /// Sirius' Layout menu: card heights by name.
+  static const layouts = {
+    'Tiny': 180.0,
+    'Normal': defaultCardHeight,
+    'Large': 300.0,
+    'Largest': 400.0,
+  };
+
   final int refreshMinutes;
   final double cardHeight;
 
   /// Numbers inside each bar segment, like Sirius' count option.
   final bool showCounts;
+
+  /// One card per page, filling the window (Sirius' Full Page).
+  final bool fullPage;
 
   /// `null` when auto-refresh is off.
   Duration? get refreshInterval =>
@@ -44,16 +57,19 @@ class ViewSettings {
     int? refreshMinutes,
     double? cardHeight,
     bool? showCounts,
+    bool? fullPage,
   }) => ViewSettings(
     refreshMinutes: refreshMinutes ?? this.refreshMinutes,
     cardHeight: cardHeight ?? this.cardHeight,
     showCounts: showCounts ?? this.showCounts,
+    fullPage: fullPage ?? this.fullPage,
   );
 
   Map<String, Object> toJson() => {
     'refreshMinutes': refreshMinutes,
     'cardHeight': cardHeight,
     'showCounts': showCounts,
+    'fullPage': fullPage,
   };
 
   @override
@@ -61,8 +77,10 @@ class ViewSettings {
       other is ViewSettings &&
       other.refreshMinutes == refreshMinutes &&
       other.cardHeight == cardHeight &&
-      other.showCounts == showCounts;
+      other.showCounts == showCounts &&
+      other.fullPage == fullPage;
 
   @override
-  int get hashCode => Object.hash(refreshMinutes, cardHeight, showCounts);
+  int get hashCode =>
+      Object.hash(refreshMinutes, cardHeight, showCounts, fullPage);
 }

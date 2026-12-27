@@ -118,7 +118,10 @@ void main() {
       openIssues: (repository) async {
         final call = calls[repository] = (calls[repository] ?? 0) + 1;
         if (repository == account.repository) {
-          throw const GitHubFailure('Signed out', isAccountIssue: true);
+          throw const GitHubFailure(
+            'Signed out',
+            problem: GitHubProblem.signedOut,
+          );
         }
         if (call < 3) throw const GitHubFailure('Offline');
         return IssueSnapshot.fromRepository([_issue(1)]);
@@ -133,6 +136,45 @@ void main() {
     expect(monitor.resultFor(network).count, 1);
     expect(calls[account.repository], 1);
     expect(monitor.resultFor(account).error, 'Signed out');
+  });
+
+  test('classifies real gh error output for the help steps', () {
+    GitHubProblem problem(String output) =>
+        GitHubFailure.fromOutput(output).problem;
+
+    // gh with no sign-in at all.
+    expect(
+      problem(
+        'To get started with GitHub CLI, please run:  gh auth login\n'
+        'Alternatively, populate the GH_TOKEN environment variable.',
+      ),
+      GitHubProblem.signedOut,
+    );
+    // Revoked or expired token.
+    expect(problem('gh: Bad credentials (HTTP 401)'), GitHubProblem.signedOut);
+    // Organization SSO not authorized for this token.
+    expect(
+      problem(
+        'gh: Resource protected by organization SAML enforcement. You must '
+        'grant your OAuth token access to this organization. (HTTP 403)',
+      ),
+      GitHubProblem.sso,
+    );
+    expect(problem('gh: Not Found (HTTP 404)'), GitHubProblem.noAccess);
+    expect(
+      problem('gh: API rate limit exceeded (HTTP 403)'),
+      GitHubProblem.rateLimit,
+    );
+    expect(problem('dial tcp: lookup api.github.com'), GitHubProblem.network);
+
+    expect(
+      const GitHubFailure('x', problem: GitHubProblem.sso).needsSignIn,
+      isFalse,
+    );
+    expect(
+      const GitHubFailure('x', problem: GitHubProblem.ghMissing).needsSignIn,
+      isTrue,
+    );
   });
 }
 

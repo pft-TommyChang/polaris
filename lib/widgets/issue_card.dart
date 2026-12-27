@@ -8,6 +8,7 @@ import '../view_settings.dart';
 import 'label_filter_page.dart';
 import 'label_pill.dart';
 import 'status_style.dart';
+import 'wheel_scroll_row.dart';
 
 const _bannerHeight = 38.0;
 
@@ -360,8 +361,8 @@ class IssueCard extends StatelessWidget {
                         Material(
                           type: MaterialType.transparency,
                           clipBehavior: Clip.hardEdge,
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
+                          child: WheelScrollRow(
+                            key: const ValueKey('footer-tags'),
                             child: Row(
                               children: [
                                 if (newCount > 0)
@@ -486,6 +487,7 @@ class _MemberBar extends StatefulWidget {
 class _MemberBarState extends State<_MemberBar> {
   static final _nameWithSurname = RegExp(r'^(.*[a-z])[A-Z][a-z]+$');
   bool _hovered = false;
+  bool _pressed = false;
 
   String _nameThatFits(
     BuildContext context,
@@ -561,7 +563,12 @@ class _MemberBarState extends State<_MemberBar> {
       child: InkWell(
         onTap: widget.onTap,
         onHover: (hovered) => setState(() => _hovered = hovered),
+        // No ripple over the whole column: pressing lightens the bar itself,
+        // the same area hovering lights up.
+        onHighlightChanged: (pressed) => setState(() => _pressed = pressed),
         hoverColor: Colors.transparent,
+        highlightColor: Colors.transparent,
+        splashFactory: NoSplash.splashFactory,
         borderRadius: BorderRadius.circular(7),
         child: Column(
           children: [
@@ -595,7 +602,11 @@ class _MemberBarState extends State<_MemberBar> {
                                             context,
                                           ),
                                           dark ? Colors.white : Colors.black,
-                                          _hovered ? 0.18 : 0,
+                                          _pressed
+                                              ? 0.32
+                                              : _hovered
+                                              ? 0.18
+                                              : 0,
                                         )!.withValues(
                                           alpha: group.error == null ? 1 : 0.60,
                                         ),
@@ -766,8 +777,8 @@ class _TagPills extends StatelessWidget {
     );
 
     final pills = this.pills;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
+    return WheelScrollRow(
+      key: const ValueKey('tag-pills'),
       child: Row(
         children: [
           if (pills == null)

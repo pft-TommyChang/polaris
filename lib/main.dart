@@ -104,7 +104,7 @@ class _PolarisAppState extends State<PolarisApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Polaris — GitHub Issue Monitor',
+      title: 'Polaris',
       debugShowCheckedModeBanner: false,
       theme: _theme(Brightness.light),
       darkTheme: _theme(Brightness.dark),

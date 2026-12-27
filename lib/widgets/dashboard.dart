@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -6,6 +8,7 @@ import '../issue_monitor.dart';
 import '../view_settings.dart';
 import '../watch_store.dart';
 import 'context_menu.dart';
+import 'github_help.dart';
 import 'github_link.dart';
 import 'issue_card.dart';
 import 'issue_list_page.dart';
@@ -25,6 +28,7 @@ class Dashboard extends StatefulWidget {
     this.hiddenStatuses = const {},
     required this.settings,
     this.contextMenu = const NativeContextMenu(),
+    this.signInCheckInterval = const Duration(seconds: 30),
   });
 
   final IssueMonitor monitor;
@@ -36,6 +40,9 @@ class Dashboard extends StatefulWidget {
   /// Right-click menus; replaced by a fake in tests.
   final ContextMenu contextMenu;
 
+  /// How often to look for a fresh gh sign-in while signed out.
+  final Duration signInCheckInterval;
+
   @override
   State<Dashboard> createState() => _DashboardState();
 }
@@ -43,6 +50,54 @@ class Dashboard extends StatefulWidget {
 class _DashboardState extends State<Dashboard> {
   late final _hiddenStatuses = {...widget.hiddenStatuses};
   final _collapsed = <String>{};
+  final _pager = GlobalKey<_CardPagerState>();
+
+  /// Runs while gh is missing or signed out; refreshes once gh can read the
+  /// signed-in account again, so nobody has to come back and press Refresh.
+  Timer? _signInCheck;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.monitor.addListener(_watchSignIn);
+    _watchSignIn();
+  }
+
+  @override
+  void dispose() {
+    widget.monitor.removeListener(_watchSignIn);
+    _signInCheck?.cancel();
+    super.dispose();
+  }
+
+  void _watchSignIn() {
+    final waiting = widget.monitor.repositories.any(
+      (repo) => repo.failure?.needsSignIn ?? false,
+    );
+    if (!waiting) {
+      _signInCheck?.cancel();
+      _signInCheck = null;
+      return;
+    }
+    _signInCheck ??= Timer.periodic(widget.signInCheckInterval, (_) async {
+      if (widget.monitor.refreshing) return;
+      try {
+        await widget.github.currentUser();
+      } on Exception {
+        return; // still signed out
+      }
+      _signInCheck?.cancel();
+      _signInCheck = null;
+      if (mounted) unawaited(widget.monitor.refresh());
+    });
+  }
+
+  void _showHelp(GitHubFailure failure) => showGitHubHelp(
+    context,
+    failure: failure,
+    github: widget.github,
+    onCheckAgain: widget.monitor.refresh,
+  );
 
   /// Temporary, unsaved tag toggles per card: whether "All tags" was
   /// expanded into pills, and which tags are switched off. Cleared by the
@@ -115,33 +170,143 @@ class _DashboardState extends State<Dashboard> {
     });
   }
 
-  /// Sirius-style card context menu: Clone, Add by tags, Remove.
-  /// Sirius-style card context menu (native macOS menu): Clone,
-  /// Add by tags…, Remove.
-  void _showCardMenu(
-    BuildContext context,
-    int index,
-    List<GitHubIssue> issues,
-  ) {
+  /// Sirius-style card context menu (native macOS menu): Clone, Layout ›,
+  /// Remove.
+  void _showCardMenu(int index) {
     final watch = widget.monitor.watches[index];
+    final settings = widget.settings.value;
     widget.contextMenu.show([
       // Same repo and tags, right below this card.
-      (label: 'Clone', onSelected: () => _addWatch(index, watch.labels)),
-      (
-        label: 'Add by tags…',
-        onSelected: () {
-          if (!context.mounted) return;
-          openAddByTags(
-            context,
-            repository: watch.repository,
-            issues: issues,
-            onAdd: (labels) => _addWatch(index, labels),
-          );
-        },
+      ContextMenuItem(
+        'Clone',
+        onSelected: () => _addWatch(index, watch.labels),
       ),
       null,
-      (label: 'Remove', onSelected: () => _removeWatch(index)),
+      ContextMenuItem(
+        'Layout',
+        submenu: [
+          for (final MapEntry(key: name, value: height)
+              in ViewSettings.layouts.entries)
+            ContextMenuItem(
+              name,
+              checked: !settings.fullPage && settings.cardHeight == height,
+              onSelected: () => widget.settings.value = widget.settings.value
+                  .copyWith(cardHeight: height, fullPage: false),
+            ),
+          null,
+          ContextMenuItem(
+            'Full Page',
+            checked: settings.fullPage,
+            onSelected: () => widget.settings.value = widget.settings.value
+                .copyWith(fullPage: !widget.settings.value.fullPage),
+          ),
+        ],
+      ),
+      null,
+      ContextMenuItem('Remove', onSelected: () => _removeWatch(index)),
     ]);
+  }
+
+  /// One watch card. [pageHeight] set: a Full Page card (fills the page, no
+  /// drag handle or collapse).
+  Widget _buildCard(
+    BuildContext context,
+    int index, {
+    required List<String> cardKeys,
+    required Set<String> hiddenStatuses,
+    double? pageHeight,
+  }) {
+    final watch = widget.monitor.watches[index];
+    final repoKey = watch.repoKey;
+    final cardKey = cardKeys[index];
+    final labelFilter = watch.labels;
+    final repoResult = widget.monitor.resultFor(watch);
+    final repoIssues = repoResult.snapshot?.issues ?? const <GitHubIssue>[];
+    final menuIssues = [
+      for (final issue in repoIssues)
+        if (!hiddenStatuses.contains(issue.status ?? '')) issue,
+    ];
+    // Pills on the tag row: the saved tags, or
+    // every tag once "All tags" is expanded.
+    final view = _tagViews[cardKey];
+    final off = view?.off ?? const <String>{};
+    final names = switch (labelFilter) {
+      final saved? =>
+        saved.toList()..sort(
+          (a, b) => a.isEmpty != b.isEmpty
+              ? (a.isEmpty ? 1 : -1)
+              : a.toLowerCase().compareTo(b.toLowerCase()),
+        ),
+      null when view?.expanded == true => [
+        for (final option in tagOptionsFor(menuIssues)) option.name,
+      ],
+      null => null,
+    };
+    // All tags with nothing switched off stays
+    // "every issue", so new and unlabeled issues
+    // keep counting.
+    final tagFilter = names == null || (labelFilter == null && off.isEmpty)
+        ? labelFilter
+        : {
+            for (final name in names)
+              if (!off.contains(name)) name,
+          };
+    return GestureDetector(
+      key: ValueKey(cardKey),
+      onSecondaryTap: () => _showCardMenu(index),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: IssueCard(
+          reorderIndex: pageHeight == null ? index : null,
+          cardHeight: pageHeight ?? widget.settings.value.cardHeight,
+          showCounts: widget.settings.value.showCounts,
+          repo: repoResult.withLabels(tagFilter),
+          allIssues: repoIssues,
+          labelFilter: labelFilter,
+          tagFilter: tagFilter,
+          tagPills: names == null
+              ? null
+              : [
+                  for (final name in names)
+                    (name: name, enabled: !off.contains(name)),
+                ],
+          onTagTap: (tag) => _toggleTag(cardKey, tag),
+          onAllTagsTap: () => setState(
+            () => _tagViews[cardKey] = (expanded: true, off: <String>{}),
+          ),
+          onTagReset: view == null
+              ? null
+              : () => setState(() => _tagViews.remove(cardKey)),
+          onLabelFilter: (labels) => _setLabels(index, labels),
+          onAddWatch: (labels) => _addWatch(index, labels),
+          cardedTags: {
+            for (final other in widget.monitor.watches)
+              if (other.repoKey == repoKey && other.labels?.length == 1)
+                other.labels!.single,
+          },
+          watches: [watch],
+          hiddenStatuses: hiddenStatuses,
+          collapsed: pageHeight == null && _collapsed.contains(cardKey),
+          onOpenGitHub: (url) => openGitHubLink(context, widget.github, url),
+          onCollapse: () => setState(() {
+            if (!_collapsed.remove(cardKey)) {
+              _collapsed.add(cardKey);
+            }
+          }),
+          onOpenGroup: (watch, hidden) => Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => IssueListPage(
+                monitor: widget.monitor,
+                github: widget.github,
+                watch: watch,
+                hiddenStatuses: hidden,
+                labelFilters: {repoKey: ?tagFilter},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void _toggleStatus(String status) {
@@ -201,6 +366,11 @@ class _DashboardState extends State<Dashboard> {
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyR, meta: true):
             monitor.refresh,
+        // Full Page: flip between cards.
+        const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
+            _pager.currentState?.flip(1),
+        const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
+            _pager.currentState?.flip(-1),
       },
       child: Focus(
         autofocus: true,
@@ -290,174 +460,77 @@ class _DashboardState extends State<Dashboard> {
                     ),
                   ),
                   Expanded(
-                    child: CustomScrollView(
-                      slivers: [
-                        SliverPadding(
-                          padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-                          sliver: SliverToBoxAdapter(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                if (repositories.isEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 30,
-                                    ),
-                                    child: Center(
-                                      child: OutlinedButton.icon(
-                                        icon: const Icon(Icons.add),
-                                        onPressed: _addNewWatch,
-                                        label: const Text('Add Watch'),
-                                      ),
-                                    ),
-                                  ),
-                              ],
+                    child:
+                        widget.settings.value.fullPage && watchList.isNotEmpty
+                        ? _CardPager(
+                            key: _pager,
+                            count: watchList.length,
+                            itemBuilder: (context, index, height) => _buildCard(
+                              context,
+                              index,
+                              cardKeys: cardKeys,
+                              hiddenStatuses: hiddenStatuses,
+                              pageHeight: height,
                             ),
-                          ),
-                        ),
-                        SliverPadding(
-                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-                          sliver: SliverReorderableList(
-                            itemCount: watchList.length,
-                            onReorder: _moveRepository,
-                            proxyDecorator: (child, _, _) => Material(
-                              type: MaterialType.transparency,
-                              child: child,
-                            ),
-                            itemBuilder: (context, index) {
-                              final watch = watchList[index];
-                              final repoKey = watch.repoKey;
-                              final cardKey = cardKeys[index];
-                              final labelFilter = watch.labels;
-                              final repoResult = monitor.resultFor(watch);
-                              final repoIssues =
-                                  repoResult.snapshot?.issues ??
-                                  const <GitHubIssue>[];
-                              final menuIssues = [
-                                for (final issue in repoIssues)
-                                  if (!hiddenStatuses.contains(
-                                    issue.status ?? '',
-                                  ))
-                                    issue,
-                              ];
-                              // Pills on the tag row: the saved tags, or
-                              // every tag once "All tags" is expanded.
-                              final view = _tagViews[cardKey];
-                              final off = view?.off ?? const <String>{};
-                              final names = switch (labelFilter) {
-                                final saved? =>
-                                  saved.toList()..sort(
-                                    (a, b) => a.isEmpty != b.isEmpty
-                                        ? (a.isEmpty ? 1 : -1)
-                                        : a.toLowerCase().compareTo(
-                                            b.toLowerCase(),
+                          )
+                        : CustomScrollView(
+                            slivers: [
+                              SliverPadding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  12,
+                                  4,
+                                  12,
+                                  0,
+                                ),
+                                sliver: SliverToBoxAdapter(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      if (repositories.isEmpty)
+                                        Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            vertical: 30,
                                           ),
-                                  ),
-                                null when view?.expanded == true => [
-                                  for (final option in tagOptionsFor(
-                                    menuIssues,
-                                  ))
-                                    option.name,
-                                ],
-                                null => null,
-                              };
-                              // All tags with nothing switched off stays
-                              // "every issue", so new and unlabeled issues
-                              // keep counting.
-                              final tagFilter =
-                                  names == null ||
-                                      (labelFilter == null && off.isEmpty)
-                                  ? labelFilter
-                                  : {
-                                      for (final name in names)
-                                        if (!off.contains(name)) name,
-                                    };
-                              return GestureDetector(
-                                key: ValueKey(cardKey),
-                                onSecondaryTap: () =>
-                                    _showCardMenu(context, index, menuIssues),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 4,
-                                  ),
-                                  child: IssueCard(
-                                    reorderIndex: index,
-                                    cardHeight:
-                                        widget.settings.value.cardHeight,
-                                    showCounts:
-                                        widget.settings.value.showCounts,
-                                    repo: repoResult.withLabels(tagFilter),
-                                    allIssues: repoIssues,
-                                    labelFilter: labelFilter,
-                                    tagFilter: tagFilter,
-                                    tagPills: names == null
-                                        ? null
-                                        : [
-                                            for (final name in names)
-                                              (
-                                                name: name,
-                                                enabled: !off.contains(name),
-                                              ),
-                                          ],
-                                    onTagTap: (tag) => _toggleTag(cardKey, tag),
-                                    onAllTagsTap: () => setState(
-                                      () => _tagViews[cardKey] = (
-                                        expanded: true,
-                                        off: <String>{},
-                                      ),
-                                    ),
-                                    onTagReset: view == null
-                                        ? null
-                                        : () => setState(
-                                            () => _tagViews.remove(cardKey),
-                                          ),
-                                    onLabelFilter: (labels) =>
-                                        _setLabels(index, labels),
-                                    onAddWatch: (labels) =>
-                                        _addWatch(index, labels),
-                                    cardedTags: {
-                                      for (final other in watchList)
-                                        if (other.repoKey == repoKey &&
-                                            other.labels?.length == 1)
-                                          other.labels!.single,
-                                    },
-                                    watches: [watch],
-                                    hiddenStatuses: hiddenStatuses,
-                                    collapsed: _collapsed.contains(cardKey),
-                                    onOpenGitHub: (url) => openGitHubLink(
-                                      context,
-                                      widget.github,
-                                      url,
-                                    ),
-                                    onCollapse: () => setState(() {
-                                      if (!_collapsed.remove(cardKey)) {
-                                        _collapsed.add(cardKey);
-                                      }
-                                    }),
-                                    onOpenGroup: (watch, hidden) =>
-                                        Navigator.of(context).push<void>(
-                                          MaterialPageRoute<void>(
-                                            builder: (_) => IssueListPage(
-                                              monitor: monitor,
-                                              github: widget.github,
-                                              watch: watch,
-                                              hiddenStatuses: hidden,
-                                              labelFilters: {
-                                                repoKey: ?tagFilter,
-                                              },
+                                          child: Center(
+                                            child: OutlinedButton.icon(
+                                              icon: const Icon(Icons.add),
+                                              onPressed: _addNewWatch,
+                                              label: const Text('Add Watch'),
                                             ),
                                           ),
                                         ),
+                                    ],
                                   ),
                                 ),
-                              );
-                            },
+                              ),
+                              SliverPadding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  12,
+                                  0,
+                                  12,
+                                  4,
+                                ),
+                                sliver: SliverReorderableList(
+                                  itemCount: watchList.length,
+                                  onReorder: _moveRepository,
+                                  proxyDecorator: (child, _, _) => Material(
+                                    type: MaterialType.transparency,
+                                    child: child,
+                                  ),
+                                  itemBuilder: (context, index) => _buildCard(
+                                    context,
+                                    index,
+                                    cardKeys: cardKeys,
+                                    hiddenStatuses: hiddenStatuses,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                      ],
-                    ),
                   ),
-                  if (failures.isNotEmpty) _RefreshWarning(failures: failures),
+                  if (failures.isNotEmpty)
+                    _RefreshWarning(failures: failures, onHelp: _showHelp),
                   Material(
                     color: footer,
                     // Same metrics as Sirius' StatusBar / StatusInfoBar.
@@ -582,9 +655,12 @@ TextStyle _siriusText(BuildContext context, TextStyle style) {
 }
 
 class _RefreshWarning extends StatelessWidget {
-  const _RefreshWarning({required this.failures});
+  const _RefreshWarning({required this.failures, required this.onHelp});
 
   final List<WatchedIssues> failures;
+
+  /// Opens step-by-step help for the most serious failure.
+  final ValueChanged<GitHubFailure> onHelp;
 
   // Red for account / setup problems, yellow for network problems.
   static const _accountBackground = Color(0xffb42318);
@@ -605,38 +681,140 @@ class _RefreshWarning extends StatelessWidget {
         .map((failure) => failure.summary)
         .toSet()
         .join(' · ');
-    final details = issues.map((failure) => failure.message).toSet().join('\n');
-    final showingPrevious = failures.any((group) => group.snapshot != null);
-    return Tooltip(
-      message: showingPrevious
-          ? '$details\nFailed groups show their last results.'
-          : details,
-      child: Container(
-        color: account ? _accountBackground : _networkBackground,
-        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 4),
-        child: Row(
-          children: [
-            Icon(
-              account ? Icons.error_outline : Icons.wifi_off,
-              color: foreground,
-              size: 14,
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                summary,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+    // Tap the strip for step-by-step help instead of a hover tooltip.
+    return Material(
+      color: account ? _accountBackground : _networkBackground,
+      child: InkWell(
+        key: const ValueKey('refresh-warning'),
+        onTap: () => onHelp(issues.first),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 4),
+          child: Row(
+            children: [
+              Icon(
+                account ? Icons.error_outline : Icons.wifi_off,
+                color: foreground,
+                size: 14,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  summary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: foreground,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                'Help',
                 style: TextStyle(
                   color: foreground,
                   fontSize: 11,
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.w600,
+                  decoration: TextDecoration.underline,
+                  decorationColor: foreground,
+                ),
+              ),
+              Icon(Icons.chevron_right, color: foreground, size: 14),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Sirius' Full Page layout: one card per page, filling the space; ← / →
+/// (or a trackpad swipe, or the dots) move between cards.
+class _CardPager extends StatefulWidget {
+  const _CardPager({super.key, required this.count, required this.itemBuilder});
+
+  final int count;
+  final Widget Function(BuildContext context, int index, double height)
+  itemBuilder;
+
+  @override
+  State<_CardPager> createState() => _CardPagerState();
+}
+
+class _CardPagerState extends State<_CardPager> {
+  final _controller = PageController();
+  int _page = 0;
+
+  static const _dotsHeight = 18.0;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  /// The dashboard's ← / → shortcuts.
+  void flip(int delta) => _go(_page + delta);
+
+  void _go(int page) {
+    if (page < 0 || page >= widget.count) return;
+    _controller.animateToPage(
+      page,
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeIn,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      children: [
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) => PageView.builder(
+              key: const ValueKey('card-pager'),
+              controller: _controller,
+              itemCount: widget.count,
+              onPageChanged: (page) => setState(() => _page = page),
+              itemBuilder: (context, index) => Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                child: widget.itemBuilder(
+                  context,
+                  index,
+                  // The card's own 4 px top and bottom margins included.
+                  constraints.maxHeight - 8 - 8,
                 ),
               ),
             ),
-          ],
+          ),
         ),
-      ),
+        SizedBox(
+          height: _dotsHeight,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (var page = 0; page < widget.count; page++)
+                GestureDetector(
+                  key: ValueKey('page-dot-$page'),
+                  onTap: () => _go(page),
+                  child: Container(
+                    width: 7,
+                    height: 7,
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: page == _page
+                          ? scheme.primary
+                          : scheme.onSurfaceVariant.withValues(alpha: 0.4),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
