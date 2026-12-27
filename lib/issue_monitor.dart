@@ -5,11 +5,12 @@ import 'package:flutter/foundation.dart';
 import 'github_issues.dart';
 
 class WatchedIssues {
-  const WatchedIssues(this.watch, {this.snapshot, this.error});
+  const WatchedIssues(this.watch, {this.snapshot, this.failure});
 
   final IssueWatch watch;
   final IssueSnapshot? snapshot;
-  final String? error;
+  final GitHubFailure? failure;
+  String? get error => failure?.message;
   int? get count => snapshot?.count;
 }
 
@@ -17,12 +18,20 @@ class IssueMonitor extends ChangeNotifier {
   IssueMonitor({
     required this.openIssues,
     List<IssueWatch> watches = issueWatches,
+    this.networkRetryDelays = const [
+      Duration(seconds: 5),
+      Duration(seconds: 15),
+    ],
   }) : _watches = List.of(watches) {
     _syncRepositories();
   }
 
   static const interval = Duration(minutes: 10);
   final Future<IssueSnapshot> Function(String repository) openIssues;
+
+  /// Waits before retrying a network failure (e.g. Wi-Fi still reconnecting
+  /// after the Mac wakes). Account failures are reported immediately.
+  final List<Duration> networkRetryDelays;
   List<IssueWatch> _watches;
   Map<String, WatchedIssues> _repositories = {};
 
@@ -111,7 +120,7 @@ class IssueMonitor extends ChangeNotifier {
     return WatchedIssues(
       watch,
       snapshot: repo?.snapshot?.forWatch(watch),
-      error: repo?.error,
+      failure: repo?.failure,
     );
   }
 
@@ -162,21 +171,33 @@ class IssueMonitor extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<IssueSnapshot> _openIssuesWithRetry(String repository) async {
+    for (final delay in networkRetryDelays) {
+      try {
+        return await openIssues(repository);
+      } on GitHubFailure catch (failure) {
+        if (failure.isAccountIssue || _disposed) rethrow;
+      }
+      await Future<void>.delayed(delay);
+    }
+    return openIssues(repository);
+  }
+
   Future<WatchedIssues> _refreshRepo(WatchedIssues repo) async {
     try {
-      final snapshot = await openIssues(repo.watch.repository);
+      final snapshot = await _openIssuesWithRetry(repo.watch.repository);
       return WatchedIssues(repo.watch, snapshot: snapshot);
-    } on GitHubFailure catch (error) {
+    } on GitHubFailure catch (failure) {
       return WatchedIssues(
         repo.watch,
         snapshot: repo.snapshot,
-        error: error.message,
+        failure: failure,
       );
     } on Exception {
       return WatchedIssues(
         repo.watch,
         snapshot: repo.snapshot,
-        error: 'Unable to load GitHub issues.',
+        failure: const GitHubFailure('Unable to load GitHub issues.'),
       );
     }
   }

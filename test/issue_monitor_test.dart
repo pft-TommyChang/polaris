@@ -65,6 +65,7 @@ void main() {
       var failFirst = false;
       final monitor = IssueMonitor(
         watches: [first, second],
+        networkRetryDelays: const [],
         openIssues: (repository) async {
           if (failFirst && repository == first.repository) {
             throw const GitHubFailure('GitHub connection failed');
@@ -92,6 +93,33 @@ void main() {
       expect(monitor.countFor(), 3);
     },
   );
+
+  test('retries network failures but not account failures', () async {
+    const network = IssueWatch('example/network');
+    const account = IssueWatch('example/account');
+    final calls = <String, int>{};
+    final monitor = IssueMonitor(
+      watches: [network, account],
+      networkRetryDelays: const [Duration.zero, Duration.zero],
+      openIssues: (repository) async {
+        final call = calls[repository] = (calls[repository] ?? 0) + 1;
+        if (repository == account.repository) {
+          throw const GitHubFailure('Signed out', isAccountIssue: true);
+        }
+        if (call < 3) throw const GitHubFailure('Offline');
+        return IssueSnapshot.fromRepository([_issue(1)]);
+      },
+    );
+    addTearDown(monitor.dispose);
+
+    await monitor.refresh();
+
+    expect(calls[network.repository], 3);
+    expect(monitor.resultFor(network).error, isNull);
+    expect(monitor.resultFor(network).count, 1);
+    expect(calls[account.repository], 1);
+    expect(monitor.resultFor(account).error, 'Signed out');
+  });
 }
 
 Map<String, Object?> _issue(

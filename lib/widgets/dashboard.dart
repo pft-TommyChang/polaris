@@ -70,9 +70,9 @@ class _DashboardState extends State<Dashboard> {
     final monitor = widget.monitor;
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
-    final toolbar = dark ? const Color(0xff191919) : const Color(0xfff7f9fc);
-    // Sirius bottom bar colors.
-    final footer = dark ? Colors.grey.shade900 : const Color(0xfff7f9fc);
+    // Navy-tinted bars to set Polaris apart from Sirius.
+    final toolbar = dark ? const Color(0xff121a26) : const Color(0xfff7f9fc);
+    final footer = dark ? const Color(0xff16202e) : const Color(0xfff7f9fc);
     final onFooter = dark ? Colors.white : const Color(0xff132033);
     final footerSecondary = dark ? Colors.white70 : const Color(0xff56657a);
 
@@ -161,11 +161,6 @@ class _DashboardState extends State<Dashboard> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                if (failures.isNotEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.only(bottom: 8),
-                                    child: _RefreshWarning(failures: failures),
-                                  ),
                                 if (repositories.isEmpty)
                                   Padding(
                                     padding: const EdgeInsets.symmetric(
@@ -245,6 +240,7 @@ class _DashboardState extends State<Dashboard> {
                       ],
                     ),
                   ),
+                  if (failures.isNotEmpty) _RefreshWarning(failures: failures),
                   Material(
                     color: footer,
                     // Same metrics as Sirius' StatusBar / StatusInfoBar.
@@ -344,30 +340,56 @@ class _RefreshWarning extends StatelessWidget {
 
   final List<WatchedIssues> failures;
 
+  // Red for account / setup problems, yellow for network problems.
+  static const _accountBackground = Color(0xffb42318);
+  static const _accountForeground = Colors.white;
+  static const _networkBackground = Color(0xffd4a72c);
+  static const _networkForeground = Color(0xff1f1300);
+
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final messages = failures.map((group) => group.error!).toSet().join(' ');
+    final issues = failures.map((group) => group.failure!).toList()
+      ..sort(
+        (a, b) =>
+            (b.isAccountIssue ? 1 : 0).compareTo(a.isAccountIssue ? 1 : 0),
+      );
+    final account = issues.first.isAccountIssue;
+    final foreground = account ? _accountForeground : _networkForeground;
+    final summary = issues
+        .map((failure) => failure.summary)
+        .toSet()
+        .join(' · ');
+    final details = issues.map((failure) => failure.message).toSet().join('\n');
     final showingPrevious = failures.any((group) => group.snapshot != null);
-    return Container(
-      decoration: BoxDecoration(
-        color: scheme.errorContainer,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      padding: const EdgeInsets.all(9),
-      child: Row(
-        children: [
-          Icon(Icons.info_outline, color: scheme.onErrorContainer, size: 18),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              showingPrevious
-                  ? '$messages Failed groups show their last results.'
-                  : messages,
-              style: TextStyle(color: scheme.onErrorContainer, fontSize: 12),
+    return Tooltip(
+      message: showingPrevious
+          ? '$details\nFailed groups show their last results.'
+          : details,
+      child: Container(
+        color: account ? _accountBackground : _networkBackground,
+        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 4),
+        child: Row(
+          children: [
+            Icon(
+              account ? Icons.error_outline : Icons.wifi_off,
+              color: foreground,
+              size: 14,
             ),
-          ),
-        ],
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                summary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: foreground,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

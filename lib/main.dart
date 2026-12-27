@@ -61,7 +61,7 @@ class _PolarisAppState extends State<PolarisApp> {
 
   ThemeData _theme(Brightness brightness) {
     final dark = brightness == Brightness.dark;
-    final background = dark ? const Color(0xff2b2b2b) : const Color(0xffedf2f8);
+    final background = dark ? const Color(0xff1f2a3a) : const Color(0xffedf2f8);
     return ThemeData(
       colorScheme: ColorScheme.fromSeed(
         seedColor: Colors.blue,

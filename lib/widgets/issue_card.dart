@@ -332,7 +332,7 @@ class IssueCard extends StatelessWidget {
             WatchedIssues(
               watch,
               snapshot: snapshot?.forWatch(watch),
-              error: repo.error,
+              failure: repo.failure,
             ),
       ];
     }
@@ -348,7 +348,7 @@ class IssueCard extends StatelessWidget {
         WatchedIssues(
           IssueWatch(repo.watch.repository, member.key),
           snapshot: IssueSnapshot(member.value),
-          error: repo.error,
+          failure: repo.failure,
         ),
     ];
   }
@@ -459,8 +459,8 @@ class _MemberBarState extends State<_MemberBar> {
                   alignment: Alignment.bottomCenter,
                   children: [
                     if (count != null && count > 0)
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 260),
+                      // No animation: bars must follow window resizes 1:1.
+                      SizedBox(
                         width: constraints.maxWidth * 0.8,
                         height: math.max(
                           3,

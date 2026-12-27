@@ -185,10 +185,22 @@ class IssueSnapshot {
 }
 
 class GitHubFailure implements Exception {
-  const GitHubFailure(this.message, {this.httpStatus});
+  const GitHubFailure(
+    this.message, {
+    this.httpStatus,
+    this.summary = "Can't reach GitHub",
+    this.isAccountIssue = false,
+  });
 
   final String message;
   final int? httpStatus;
+
+  /// Short one-line form of [message] for the status strip.
+  final String summary;
+
+  /// True for sign-in, permission, or gh setup problems the user must fix;
+  /// false for transient network / server problems.
+  final bool isAccountIssue;
 
   factory GitHubFailure.fromOutput(String output) {
     final message = output.toLowerCase();
@@ -199,6 +211,7 @@ class GitHubFailure implements Exception {
       return GitHubFailure(
         'GitHub rate limit reached. Please try again later.',
         httpStatus: status,
+        summary: 'GitHub rate limit reached',
       );
     }
     if (message.contains('gh auth login') ||
@@ -207,12 +220,16 @@ class GitHubFailure implements Exception {
       return GitHubFailure(
         'Run gh auth login in Terminal, then refresh.',
         httpStatus: status,
+        summary: 'Signed out · run gh auth login',
+        isAccountIssue: true,
       );
     }
     if (status == 403 || status == 404 || status == 422) {
       return GitHubFailure(
         'GitHub could not read this data. Make sure the repo exists and the signed-in account has read access.',
         httpStatus: status,
+        summary: 'No read access to repo',
+        isAccountIssue: true,
       );
     }
     return GitHubFailure(
@@ -297,6 +314,8 @@ class GitHubIssues {
       if (error.httpStatus != 404) rethrow;
       throw const GitHubFailure(
         'GitHub did not return issue statuses for this repo. Make sure the feature is enabled and the signed-in account has read access.',
+        summary: 'Issue statuses unavailable',
+        isAccountIssue: true,
       );
     }
   }
@@ -359,7 +378,11 @@ class GitHubIssues {
         environment: const {'GH_PROMPT_DISABLED': '1'},
       );
     } on ProcessException {
-      throw const GitHubFailure('Unable to start GitHub CLI (gh).');
+      throw const GitHubFailure(
+        'Unable to start GitHub CLI (gh).',
+        summary: 'GitHub CLI (gh) failed to start',
+        isAccountIssue: true,
+      );
     }
 
     // Drain both streams while waiting for the process to exit.
@@ -374,7 +397,10 @@ class GitHubIssues {
       ]).timeout(timeout);
     } on TimeoutException {
       process.kill(ProcessSignal.sigkill);
-      throw const GitHubFailure('GitHub request timed out. Please refresh.');
+      throw const GitHubFailure(
+        'GitHub request timed out. Please refresh.',
+        summary: 'GitHub request timed out',
+      );
     }
 
     if (result[0] != 0) {
@@ -391,9 +417,9 @@ class GitHubIssues {
                   .map(jsonDecode),
       );
     } on FormatException {
-      throw const GitHubFailure('GitHub returned unreadable data.');
+      throw _unreadable;
     } on TypeError {
-      throw const GitHubFailure('GitHub returned unreadable data.');
+      throw _unreadable;
     }
   }
 
@@ -412,6 +438,13 @@ class GitHubIssues {
     }
     throw const GitHubFailure(
       'Run brew install gh in Terminal, then sign in to GitHub.',
+      summary: 'GitHub CLI (gh) not installed',
+      isAccountIssue: true,
     );
   }
 }
+
+const _unreadable = GitHubFailure(
+  'GitHub returned unreadable data.',
+  summary: 'Unreadable GitHub response',
+);
