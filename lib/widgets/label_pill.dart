@@ -8,6 +8,9 @@ class LabelPill extends StatelessWidget {
     required this.hex,
     required this.dark,
     this.fontSize = 12,
+    this.count,
+    this.leading,
+    this.showName = true,
   });
 
   final String name;
@@ -16,6 +19,17 @@ class LabelPill extends StatelessWidget {
   final String? hex;
   final bool dark;
   final double fontSize;
+
+  /// Shown after the name in a small rounded counter, like GitHub's
+  /// "Open 21" count.
+  final int? count;
+
+  /// Shown before the name, e.g. an avatar.
+  final Widget? leading;
+
+  /// False keeps just [leading] and the count (the name goes in a tooltip
+  /// around the pill instead).
+  final bool showName;
 
   @override
   Widget build(BuildContext context) {
@@ -46,22 +60,63 @@ class LabelPill extends StatelessWidget {
       border = Colors.transparent;
     }
 
+    final label = Text(
+      name,
+      style: TextStyle(
+        color: foreground,
+        fontSize: fontSize,
+        fontWeight: FontWeight.w500,
+        height: 1.4,
+      ),
+    );
+    final count = this.count;
+    final leading = this.leading;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+      padding: EdgeInsets.fromLTRB(
+        leading == null ? 7 : 2,
+        1,
+        count == null ? 7 : 2,
+        1,
+      ),
       decoration: BoxDecoration(
         color: background,
         border: Border.all(color: border),
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Text(
-        name,
-        style: TextStyle(
-          color: foreground,
-          fontSize: fontSize,
-          fontWeight: FontWeight.w500,
-          height: 1.4,
-        ),
-      ),
+      child: count == null && leading == null
+          ? label
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ?leading,
+                if (showName) ...[
+                  if (leading != null) const SizedBox(width: 4),
+                  label,
+                ],
+                if (count != null) ...[
+                  const SizedBox(width: 4),
+                  // Tinted with the label's own text color so it reads on any
+                  // label color.
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 3.5),
+                    decoration: BoxDecoration(
+                      color: foreground.withValues(alpha: 0.2),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    // Smaller and regular weight: secondary to the name.
+                    child: Text(
+                      '$count',
+                      style: TextStyle(
+                        color: foreground,
+                        fontSize: fontSize - 3,
+                        fontWeight: FontWeight.w400,
+                        height: 1.3,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
     );
   }
 }

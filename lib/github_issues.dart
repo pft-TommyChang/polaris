@@ -2,6 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+/// A login without the "pft-" company prefix, as shown in charts and lists.
+String shortLogin(String login) =>
+    login.startsWith('pft-') ? login.substring(4) : login;
+
 String plural(int count, String noun) =>
     '$count ${count == 1 ? noun : '${noun}s'}';
 
@@ -58,7 +62,7 @@ class IssueWatch {
   String get name => switch (assignee) {
     null => 'All assignees',
     '' => 'New',
-    final login => login.startsWith('pft-') ? login.substring(4) : login,
+    final login => shortLogin(login),
   };
 
   String get statusLabel => status?.statusLabel ?? 'All statuses';

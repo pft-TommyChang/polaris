@@ -30,11 +30,6 @@ class IssueCard extends StatelessWidget {
     this.onLabelFilter,
     this.onAddWatch,
     this.cardedTags = const {},
-    this.tagPills,
-    this.tagFilter,
-    this.onTagTap,
-    this.onAllTagsTap,
-    this.onTagReset,
     this.reorderIndex,
     this.cardHeight = ViewSettings.defaultCardHeight,
     this.showCounts = false,
@@ -62,21 +57,6 @@ class IssueCard extends StatelessWidget {
   /// Tags on this repo that already have a single-tag card of their own.
   final Set<String> cardedTags;
 
-  /// Pills on the tag row; `null` shows the collapsed "All tags" pill.
-  final List<TagRowPill>? tagPills;
-
-  /// Tags in effect right now (saved tags minus temporary toggles); GitHub
-  /// links from this card use it. `null` = every issue.
-  final Set<String>? tagFilter;
-
-  /// Temporarily turns one tag on or off (not saved).
-  final ValueChanged<String>? onTagTap;
-
-  /// Expands "All tags" into one pill per tag.
-  final VoidCallback? onAllTagsTap;
-
-  /// Shown as the row's x while temporary changes are active.
-  final VoidCallback? onTagReset;
   final List<IssueWatch> watches;
   final Set<String> hiddenStatuses;
   final bool collapsed;
@@ -117,7 +97,7 @@ class IssueCard extends StatelessWidget {
     }
     // Every GitHub link from this card keeps the card's tags, so GitHub
     // shows the same issues the card counts.
-    void openGitHub(Uri url) => onOpenGitHub(withLabelQuery(url, tagFilter));
+    void openGitHub(Uri url) => onOpenGitHub(withLabelQuery(url, labelFilter));
     Uri severityUrl(String severity) {
       final url = IssueWatch(repository).urlWithoutStatuses(hiddenInRepo);
       return url.replace(
@@ -227,7 +207,11 @@ class IssueCard extends StatelessWidget {
                             height: _bannerHeight,
                             child: Center(
                               child: Text(
-                                repo.count?.toString() ?? '—',
+                                // After the top bar's status filter, like
+                                // the chart (and the GitHub link it opens).
+                                repo.snapshot == null
+                                    ? '—'
+                                    : '${visibleIssues.length}',
                                 style: const TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w700,
@@ -242,63 +226,48 @@ class IssueCard extends StatelessWidget {
                 ),
               ),
             ),
-            // Tag row: filter icon opens the saved tag list; tapping a pill
-            // toggles it for now only, and the x undoes those toggles.
+            // Tag row: tapping anywhere on it (icon or tags) opens the
+            // card's tag list.
             Ink(
               // The top bar's color at half its opacity.
               color: headerBackground.withValues(
                 alpha: headerBackground.a * 0.5,
               ),
-              child: SizedBox(
-                height: _tagRowHeight,
-                child: Row(
-                  children: [
-                    InkResponse(
-                      key: const ValueKey('tag-filter'),
-                      radius: 14,
-                      onTap: switch (onLabelFilter) {
-                        null => null,
-                        final onChanged => () => openTagList(
-                          context,
-                          repository: repository,
-                          issues: [
-                            for (final issue in allIssues)
-                              if (!hiddenStatuses.contains(issue.status ?? ''))
-                                issue,
-                          ],
-                          selected: labelFilter,
-                          onChanged: onChanged,
-                          onAddWatch: onAddWatch,
-                          carded: cardedTags,
-                        ),
-                      },
-                      child: const Padding(
+              child: InkWell(
+                key: const ValueKey('tag-filter'),
+                onTap: switch (onLabelFilter) {
+                  null => null,
+                  final onChanged => () => openTagList(
+                    context,
+                    repository: repository,
+                    issues: [
+                      for (final issue in allIssues)
+                        if (!hiddenStatuses.contains(issue.status ?? '')) issue,
+                    ],
+                    selected: labelFilter,
+                    onChanged: onChanged,
+                    onAddWatch: onAddWatch,
+                    carded: cardedTags,
+                  ),
+                },
+                child: SizedBox(
+                  height: _tagRowHeight,
+                  child: Row(
+                    children: [
+                      const Padding(
                         padding: EdgeInsets.fromLTRB(12, 0, 6, 0),
                         child: Icon(Icons.sell_outlined, size: 13),
                       ),
-                    ),
-                    Expanded(
-                      child: _TagPills(
-                        pills: tagPills,
-                        issues: allIssues,
-                        dark: dark,
-                        onTap: onTagTap,
-                        onAllTap: onAllTagsTap,
-                      ),
-                    ),
-                    if (onTagReset case final reset?)
-                      InkResponse(
-                        key: const ValueKey('tag-reset'),
-                        radius: 14,
-                        onTap: reset,
-                        child: const Padding(
-                          padding: EdgeInsets.fromLTRB(6, 0, 12, 0),
-                          child: Icon(Icons.close, size: 13),
+                      Expanded(
+                        child: _TagPills(
+                          labels: labelFilter,
+                          issues: allIssues,
+                          dark: dark,
                         ),
-                      )
-                    else
+                      ),
                       const SizedBox(width: 12),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -743,74 +712,54 @@ class _Tag extends StatelessWidget {
   }
 }
 
-/// One tag on the row and whether it currently counts.
-typedef TagRowPill = ({String name, bool enabled});
-
-/// One line of tag pills; a single "All tags" pill when [pills] is null.
-/// Turned-off pills are dimmed. Overflowing pills scroll sideways.
+/// One line of the card's saved tags as pills, or "All tags" when it has
+/// none. Overflowing pills scroll sideways (mouse wheel or drag).
 class _TagPills extends StatelessWidget {
   const _TagPills({
-    required this.pills,
+    required this.labels,
     required this.issues,
     required this.dark,
-    required this.onTap,
-    required this.onAllTap,
   });
 
-  final List<TagRowPill>? pills;
+  final Set<String>? labels;
   final List<GitHubIssue> issues;
   final bool dark;
-  final ValueChanged<String>? onTap;
-  final VoidCallback? onAllTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = <String, String>{
       for (final issue in issues) ...issue.labelColors,
     };
-    Widget pill(
-      String label,
-      String? hex,
-      bool enabled,
-      VoidCallback? tap,
-      Key key,
-    ) => Padding(
-      padding: const EdgeInsets.only(right: 4),
-      child: GestureDetector(
-        key: key,
-        onTap: tap,
-        child: MouseRegion(
-          cursor: tap == null ? MouseCursor.defer : SystemMouseCursors.click,
-          child: Opacity(
-            opacity: enabled ? 1 : 0.35,
-            child: LabelPill(name: label, hex: hex, dark: dark, fontSize: 10),
-          ),
+    final labels = this.labels;
+    final names = switch (labels) {
+      null => const [''],
+      final labels when labels.isEmpty => const <String>[],
+      final labels =>
+        labels.toList()..sort(
+          // "No labels" ('') last, the rest alphabetically.
+          (a, b) => a.isEmpty != b.isEmpty
+              ? (a.isEmpty ? 1 : -1)
+              : a.toLowerCase().compareTo(b.toLowerCase()),
         ),
-      ),
+    };
+    Widget pill(String text, String? hex, Key key) => Padding(
+      key: key,
+      padding: const EdgeInsets.only(right: 4),
+      child: LabelPill(name: text, hex: hex, dark: dark, fontSize: 10),
     );
-
-    final pills = this.pills;
     return WheelScrollRow(
       key: const ValueKey('tag-pills'),
       child: Row(
         children: [
-          if (pills == null)
-            pill(
-              'All tags',
-              null,
-              true,
-              onAllTap,
-              const ValueKey('tag-pill-all'),
-            )
-          else if (pills.isEmpty)
-            pill('No tags', null, true, null, const ValueKey('tag-pill-none'))
+          if (labels == null)
+            pill('All tags', null, const ValueKey('tag-pill-all'))
+          else if (names.isEmpty)
+            pill('No tags', null, const ValueKey('tag-pill-none'))
           else
-            for (final (:name, :enabled) in pills)
+            for (final name in names)
               pill(
                 name.isEmpty ? 'No labels' : name,
                 name.isEmpty ? null : colors[name],
-                enabled,
-                onTap == null ? null : () => onTap!(name),
                 ValueKey('tag-pill-$name'),
               ),
         ],

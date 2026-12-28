@@ -52,6 +52,55 @@ class _IssueListPageState extends State<IssueListPage> {
   /// Only for this visit; nothing is saved.
   Set<String>? _tags;
 
+  /// The page's People row: selected assignee logins (`''` = unassigned);
+  /// `null` = everyone.
+  Set<String>? _people;
+
+  bool _hasPerson(GitHubIssue issue) {
+    final people = _people;
+    if (people == null) return true;
+    return issue.assignees.isEmpty
+        ? people.contains('')
+        : issue.assignees.any(people.contains);
+  }
+
+  /// Assignees on [issues] with their avatars and counts, most issues
+  /// first; "Unassigned" last.
+  List<_FilterOption> _peopleOptions(List<GitHubIssue> issues) {
+    final counts = <String, int>{};
+    final avatars = <String, String>{};
+    for (final issue in issues) {
+      if (issue.assignees.isEmpty) {
+        counts.update('', (count) => count + 1, ifAbsent: () => 1);
+      }
+      for (final login in issue.assignees) {
+        counts.update(login, (count) => count + 1, ifAbsent: () => 1);
+      }
+      avatars.addAll(issue.assigneeAvatars);
+    }
+    final logins = counts.keys.where((login) => login.isNotEmpty).toList()
+      ..sort((a, b) {
+        final byCount = counts[b]!.compareTo(counts[a]!);
+        return byCount == 0
+            ? a.toLowerCase().compareTo(b.toLowerCase())
+            : byCount;
+      });
+    if (counts.containsKey('')) logins.add('');
+    return [
+      for (final login in logins)
+        _FilterOption(
+          value: login,
+          label: login.isEmpty ? 'Unassigned' : shortLogin(login),
+          count: counts[login],
+          leading: login.isEmpty
+              ? const Icon(Icons.person_off_outlined, size: 13)
+              : _Avatar(url: avatars[login], login: login, size: 14),
+          // Avatar and count; the name shows on hover.
+          compact: true,
+        ),
+    ];
+  }
+
   /// GitHub search for the page; spans every repo when there are several.
   Uri get _searchUrl {
     if (watches.length == 1) {
@@ -84,27 +133,42 @@ class _IssueListPageState extends State<IssueListPage> {
             (watch: watch, result: monitor.resultFor(watch)),
         ];
         final loaded = groups.every((group) => group.result.snapshot != null);
-        // Tags row choices: every tag on the issues the page could show.
-        final tagOptions = tagOptionsFor([
+        // Tags / People row choices: from every issue the page could show.
+        final pageIssues = [
           for (final group in groups)
             ...?group.result.snapshot
                 ?.withoutStatuses(hiddenStatuses)
                 .withLabels(labelFilters[group.watch.repoKey])
                 .issues,
-        ]);
+        ];
+        final tagOptions = [
+          for (final option in tagOptionsFor(pageIssues))
+            _FilterOption(
+              value: option.name,
+              label: option.name.isEmpty ? 'No labels' : option.name,
+              hex: option.name.isEmpty ? null : option.color,
+              count: option.count,
+            ),
+        ];
+        final peopleOptions = _peopleOptions(pageIssues);
         final sections = [
           for (final group in groups)
             if (group.result.snapshot
                     ?.withoutStatuses(hiddenStatuses)
                     .withLabels(labelFilters[group.watch.repoKey])
                     .withLabels(_tags)
-                case final snapshot? when snapshot.issues.isNotEmpty)
-              (
-                repository: group.watch.repository,
-                // Same order as GitHub's default issue list: newest first.
-                issues: [...snapshot.issues]
-                  ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
-              ),
+                case final snapshot?)
+              if ([
+                    for (final issue in snapshot.issues)
+                      if (_hasPerson(issue)) issue,
+                  ]
+                  case final issues when issues.isNotEmpty)
+                (
+                  repository: group.watch.repository,
+                  // Same order as GitHub's default issue list: newest first.
+                  issues: issues
+                    ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
+                ),
         ];
         final snapshot = loaded ? sections : null;
         final count = sections.fold(
@@ -180,11 +244,25 @@ class _IssueListPageState extends State<IssueListPage> {
                             onRefresh: monitor.refresh,
                           ),
                           if (tagOptions.isNotEmpty)
-                            _TagBar(
+                            _FilterBar(
                               palette: palette,
+                              icon: Icons.sell_outlined,
+                              title: 'Tags',
+                              keyName: 'tag',
                               options: tagOptions,
                               selected: _tags,
                               onChanged: (tags) => setState(() => _tags = tags),
+                            ),
+                          if (peopleOptions.isNotEmpty)
+                            _FilterBar(
+                              palette: palette,
+                              icon: Icons.person_outline,
+                              title: 'People',
+                              keyName: 'person',
+                              options: peopleOptions,
+                              selected: _people,
+                              onChanged: (people) =>
+                                  setState(() => _people = people),
                             ),
                           if (snapshot == null)
                             Expanded(
@@ -303,23 +381,54 @@ class _GitHubPalette {
   final Color link;
 }
 
-/// The Tags row under the box header: tap a tag to select or unselect it;
-/// All / Clear at the end. [selected] `null` means every tag.
-class _TagBar extends StatelessWidget {
-  const _TagBar({
+/// One choice on a filter row: a tag or a person.
+class _FilterOption {
+  const _FilterOption({
+    required this.value,
+    required this.label,
+    this.hex,
+    this.count,
+    this.leading,
+    this.compact = false,
+  });
+
+  /// Tag name or login; `''` = no labels / unassigned.
+  final String value;
+  final String label;
+
+  /// Just [leading] and the count, with [label] as a hover tooltip.
+  final bool compact;
+  final String? hex;
+  final int? count;
+  final Widget? leading;
+}
+
+/// A filter row under the box header (Tags, People): tap a pill to select
+/// or unselect it; All / Clear under the title. [selected] `null` means
+/// everything.
+class _FilterBar extends StatelessWidget {
+  const _FilterBar({
     required this.palette,
+    required this.icon,
+    required this.title,
+    required this.keyName,
     required this.options,
     required this.selected,
     required this.onChanged,
   });
 
   final _GitHubPalette palette;
-  final List<TagOption> options;
+  final IconData icon;
+  final String title;
+
+  /// Keys: issue-{keyName}-{value}, issue-{keyName}s, …s-all, …s-clear.
+  final String keyName;
+  final List<_FilterOption> options;
   final Set<String>? selected;
   final ValueChanged<Set<String>?> onChanged;
 
   void _toggle(String tag) {
-    final all = {for (final option in options) option.name};
+    final all = {for (final option in options) option.value};
     final next = {...selected ?? all};
     if (!next.remove(tag)) next.add(tag);
     onChanged(all.every(next.contains) ? null : next);
@@ -362,7 +471,7 @@ class _TagBar extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // "Tags" with All / Clear below it; the tags get the full width.
+          // Title with All / Clear below it; the pills get the full width.
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -370,10 +479,10 @@ class _TagBar extends StatelessWidget {
                 height: 23,
                 child: Row(
                   children: [
-                    Icon(Icons.sell_outlined, size: 14, color: palette.muted),
+                    Icon(icon, size: 14, color: palette.muted),
                     const SizedBox(width: 6),
                     Text(
-                      'Tags',
+                      title,
                       style: TextStyle(
                         color: palette.muted,
                         fontSize: 12,
@@ -386,17 +495,17 @@ class _TagBar extends StatelessWidget {
               Row(
                 children: [
                   action(
-                    'issue-tags-all',
+                    'issue-${keyName}s-all',
                     Icons.done_all,
-                    'Select all tags',
+                    'Select all ${title.toLowerCase()}',
                     selected == null ? null : () => onChanged(null),
                   ),
                   const SizedBox(width: 4),
                   action(
-                    'issue-tags-clear',
+                    'issue-${keyName}s-clear',
                     // The undo of done_all: a check mark struck through.
                     Icons.remove_done,
-                    'Clear all tags',
+                    'Clear all ${title.toLowerCase()}',
                     selected?.isEmpty == true ? null : () => onChanged({}),
                   ),
                 ],
@@ -409,28 +518,33 @@ class _TagBar extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.only(top: 2),
               child: Wrap(
-                key: const ValueKey('issue-tags'),
+                key: ValueKey('issue-${keyName}s'),
                 spacing: 4,
                 runSpacing: 4,
                 children: [
                   for (final option in options)
                     GestureDetector(
-                      key: ValueKey('issue-tag-${option.name}'),
-                      onTap: () => _toggle(option.name),
+                      key: ValueKey('issue-$keyName-${option.value}'),
+                      onTap: () => _toggle(option.value),
                       child: MouseRegion(
                         cursor: SystemMouseCursors.click,
                         child: Opacity(
                           opacity:
-                              selected == null || selected.contains(option.name)
+                              selected == null ||
+                                  selected.contains(option.value)
                               ? 1
                               : 0.35,
-                          child: LabelPill(
-                            name: option.name.isEmpty
-                                ? 'No labels'
-                                : option.name,
-                            hex: option.name.isEmpty ? null : option.color,
-                            dark: palette.dark,
-                            fontSize: 11,
+                          child: Tooltip(
+                            message: option.compact ? option.label : '',
+                            child: LabelPill(
+                              name: option.label,
+                              hex: option.hex,
+                              dark: palette.dark,
+                              fontSize: 11,
+                              count: option.count,
+                              leading: option.leading,
+                              showName: !option.compact,
+                            ),
                           ),
                         ),
                       ),
@@ -531,6 +645,7 @@ class _CounterPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
+    key: const ValueKey('open-count'),
     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
     decoration: BoxDecoration(
       color: palette.dark ? const Color(0x33656c76) : const Color(0x26818b98),

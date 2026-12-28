@@ -293,7 +293,13 @@ void main() {
       await tester.tap(find.byTooltip('View all open issues'));
       await tester.pumpAndSettle();
       expect(find.text('Open Issues'), findsOneWidget);
-      expect(find.text('2'), findsOneWidget); // Open count pill
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('open-count')),
+          matching: find.text('2'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('2 repos'), findsOneWidget);
       expect(find.text('Issue in example/first'), findsOneWidget);
       expect(find.text('Issue in example/second'), findsOneWidget);
@@ -858,12 +864,11 @@ void main() {
     );
   });
 
-  testWidgets('tag pills toggle for now only; x resets; icon opens the list', (
+  testWidgets('tapping anywhere on the tag row opens the tag list', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(420, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final github = _GitHubFixture();
     final store = _MemoryStore();
     const all = IssueWatch.tagged('example/first');
     const saved = IssueWatch.tagged('example/first', {'bug', 'iOS'});
@@ -876,70 +881,34 @@ void main() {
       watches: [all, saved],
     );
     await tester.pumpWidget(
-      PolarisApp(monitor: monitor, github: github, store: store),
+      PolarisApp(monitor: monitor, github: _GitHubFixture(), store: store),
     );
     await tester.pumpAndSettle();
 
     Finder inCard(String card, Finder finder) =>
         find.descendant(of: find.byKey(ValueKey(card)), matching: finder);
-    String count(String card) => tester
-        .widget<Text>(
-          inCard(
-            card,
-            find.descendant(
-              of: find.byKey(const ValueKey('card-count')),
-              matching: find.byType(Text),
-            ),
-          ),
-        )
-        .data!;
-    Future<void> tap(String card, String key) async {
-      await tester.tap(inCard(card, find.byKey(ValueKey(key))));
-      await tester.pumpAndSettle();
-    }
-
     const allCard = 'example/first~0';
     const savedCard = 'example/first#bug,iOS~0';
-    expect(count(allCard), '3');
-    expect(
-      inCard(allCard, find.byKey(const ValueKey('tag-reset'))),
-      findsNothing,
-    );
 
-    // "All tags" expands into one pill per tag, counting the same.
-    await tap(allCard, 'tag-pill-all');
-    expect(inCard(allCard, find.text('bug')), findsOneWidget);
-    expect(inCard(allCard, find.text('No labels')), findsOneWidget);
-    expect(count(allCard), '3');
+    // The rows show the saved tags; no reset x any more.
+    expect(inCard(allCard, find.text('All tags')), findsOneWidget);
+    expect(inCard(savedCard, find.text('bug')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tag-reset')), findsNothing);
 
-    // Turning bug off is temporary: counts and links change, saves don't.
-    await tap(allCard, 'tag-pill-bug');
-    expect(count(allCard), '2');
-    await tap(allCard, 'card-count');
-    expect(
-      github.openedUrls.last.queryParameters['q'],
-      'is:issue is:open (label:"iOS" OR no:label)',
-    );
+    // A pill opens the tag list, like the tag icon.
+    for (final (card, pill) in [
+      (allCard, 'tag-pill-all'),
+      (savedCard, 'tag-pill-iOS'),
+    ]) {
+      await tester.tap(inCard(card, find.byKey(ValueKey(pill))));
+      await tester.pumpAndSettle();
+      expect(find.text('Tags'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+    // Nothing changed by tapping.
     expect(monitor.watches, [all, saved]);
     expect(store.watches, isEmpty);
-
-    await tap(allCard, 'tag-reset');
-    expect(count(allCard), '3');
-    expect(
-      inCard(allCard, find.byKey(const ValueKey('tag-pill-all'))),
-      findsOneWidget,
-    );
-
-    // Saved tags toggle the same way.
-    expect(count(savedCard), '2');
-    await tap(savedCard, 'tag-pill-iOS');
-    expect(count(savedCard), '1');
-    await tap(savedCard, 'tag-reset');
-    expect(count(savedCard), '2');
-
-    // Only the filter icon opens the tag list.
-    await tap(savedCard, 'tag-filter');
-    expect(find.text('Tags'), findsOneWidget);
   });
 
   testWidgets('Settings: refresh time, card height and chart counts', (
@@ -1098,7 +1067,12 @@ void main() {
         for (var i = 0; i < 12; i++)
           _issue(i, 'Issue $i', labels: ['long-tag-name-$i']),
       ]),
-      watches: [const IssueWatch.tagged('example/first')],
+      // A card saved with far more tags than fit on its row.
+      watches: [
+        IssueWatch.tagged('example/first', {
+          for (var i = 0; i < 12; i++) 'long-tag-name-$i',
+        }),
+      ],
     );
     await tester.pumpWidget(
       PolarisApp(
@@ -1107,9 +1081,6 @@ void main() {
         store: _MemoryStore(),
       ),
     );
-    await tester.pumpAndSettle();
-    // Expand "All tags" into far more pills than fit.
-    await tester.tap(find.byKey(const ValueKey('tag-pill-all')));
     await tester.pumpAndSettle();
 
     final row = find.byKey(const ValueKey('tag-pills'));
@@ -1305,6 +1276,17 @@ void main() {
 
     expect(find.byKey(const ValueKey('issue-tags')), findsOneWidget);
     expect(tester.takeException(), isNull);
+    // Each tag carries its issue count: bug and iOS are on 2 issues each,
+    // "No labels" on 1.
+    for (final (tag, count) in [('bug', '2'), ('iOS', '2'), ('', '1')]) {
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey('issue-tag-$tag')),
+          matching: find.text(count),
+        ),
+        findsOneWidget,
+      );
+    }
     expect(find.byTooltip('Select all tags'), findsOneWidget);
     expect(find.byTooltip('Clear all tags'), findsOneWidget);
     expect(shown(), titles);
@@ -1450,6 +1432,108 @@ void main() {
     // No status pills in the rows any more; the name shows on hover.
     expect(find.text('Todo'), findsNothing);
     expect(find.byTooltip('In review'), findsOneWidget);
+  });
+
+  testWidgets('Open Issues People row: avatar, name and count per assignee', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(600, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final monitor = IssueMonitor(
+      openIssues: (_) async => IssueSnapshot([
+        _issue(1, 'Alice bug', assignees: ['pft-Alice'], labels: ['bug']),
+        _issue(2, 'Alice phone', assignees: ['pft-Alice'], labels: ['iOS']),
+        _issue(3, 'Bob bug', assignees: ['Bob'], labels: ['bug']),
+        _issue(4, 'Nobody'),
+      ]),
+      watches: [const IssueWatch.tagged('example/first')],
+    );
+    await tester.pumpWidget(
+      PolarisApp(
+        monitor: monitor,
+        github: _GitHubFixture(),
+        store: _MemoryStore(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('first'));
+    await tester.pumpAndSettle();
+
+    final titles = ['Alice bug', 'Alice phone', 'Bob bug', 'Nobody'];
+    List<String> shown() => [
+      for (final title in titles)
+        if (find.text(title).evaluate().isNotEmpty) title,
+    ];
+    Future<void> tap(String key) async {
+      await tester.tap(find.byKey(ValueKey(key)));
+      await tester.pumpAndSettle();
+    }
+
+    final alice = find.byKey(const ValueKey('issue-person-pft-Alice'));
+    // Avatar and count only; the name (without pft-) is a hover tooltip.
+    expect(find.descendant(of: alice, matching: find.text('2')), findsOne);
+    expect(
+      find.descendant(of: alice, matching: find.text('Alice')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: alice, matching: find.byTooltip('Alice')),
+      findsOneWidget,
+    );
+    expect(find.text('Unassigned'), findsNothing);
+    expect(find.byTooltip('Unassigned'), findsOneWidget);
+
+    // Only Alice.
+    await tap('issue-persons-clear');
+    expect(shown(), isEmpty);
+    await tap('issue-person-pft-Alice');
+    expect(shown(), ['Alice bug', 'Alice phone']);
+
+    // People and Tags together: Alice's bug issues.
+    await tap('issue-tags-clear');
+    await tap('issue-tag-bug');
+    expect(shown(), ['Alice bug']);
+
+    // Unassigned issues.
+    await tap('issue-tags-all');
+    await tap('issue-persons-clear');
+    await tap('issue-person-');
+    expect(shown(), ['Nobody']);
+
+    await tap('issue-persons-all');
+    expect(shown(), titles);
+  });
+
+  testWidgets("a card's count leaves out statuses hidden in the top bar", (
+    tester,
+  ) async {
+    final monitor = IssueMonitor(
+      openIssues: (_) async => IssueSnapshot([
+        _issue(1, 'A', status: 'Todo'),
+        _issue(2, 'B', status: 'Todo'),
+        _issue(3, 'C', status: 'In review'),
+      ]),
+      watches: [const IssueWatch.tagged('example/first')],
+    );
+    await tester.pumpWidget(
+      PolarisApp(
+        monitor: monitor,
+        github: _GitHubFixture(),
+        store: _MemoryStore(),
+        hiddenStatuses: const {'In review'},
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    String count() => tester
+        .widget<Text>(
+          find.descendant(
+            of: find.byKey(const ValueKey('card-count')),
+            matching: find.byType(Text),
+          ),
+        )
+        .data!;
+    expect(count(), '2');
   });
 }
 
