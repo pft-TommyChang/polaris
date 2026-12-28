@@ -14,7 +14,7 @@ void main() {
     expect(await WatchStore(file).loadHiddenStatuses(), isEmpty);
     await WatchStore(file).saveHiddenStatuses({'In review', ''});
     expect(await WatchStore(file).loadHiddenStatuses(), {'In review', ''});
-    expect(await WatchStore(file).load(), issueWatches);
+    expect(await WatchStore(file).load(), isEmpty);
   });
 
   test(
@@ -25,7 +25,7 @@ void main() {
       final file = File('${directory.path}/watches.json');
       final store = WatchStore(file);
 
-      expect(await store.load(), issueWatches);
+      expect(await store.load(), isEmpty);
 
       const custom = [
         IssueWatch.tagged('example/repo'),

@@ -15,6 +15,8 @@ import 'package:polaris/widgets/context_menu.dart';
 import 'package:polaris/widgets/refresh_control.dart';
 import 'package:polaris/widgets/status_style.dart';
 
+const defaultRepository = 'example/ExampleApp';
+
 void main() {
   testWidgets('shows the last update time beside the auto-refresh ring', (
     tester,
@@ -97,14 +99,14 @@ void main() {
         openIssues: (_) async => IssueSnapshot([
           _issue(
             42,
-            'Example issue for pft-AfraTsai',
-            assignees: ['pft-AfraTsai'],
+            'Example issue for AliceChen',
+            assignees: ['AliceChen'],
             status: 'Todo',
           ),
           _issue(
             43,
-            'Example issue for pft-CarlWang',
-            assignees: ['pft-CarlWang', 'pft-AfraTsai'],
+            'Example issue for BobHuang',
+            assignees: ['BobHuang', 'AliceChen'],
             status: 'In review',
           ),
           _issue(44, 'Unassigned open issue'),
@@ -117,7 +119,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('All: 3'), findsNothing);
-      expect(find.text('YouCamPerfect'), findsOneWidget);
+      expect(find.text('ExampleApp'), findsOneWidget);
       expect(find.text(defaultRepository), findsNothing);
       expect(find.text('Review: 1'), findsOneWidget);
       expect(find.text('In review'), findsNothing);
@@ -131,8 +133,8 @@ void main() {
         expect(text.maxLines, 1);
         expect(text.overflow, TextOverflow.ellipsis);
       }
-      expect(find.text('AfraTsai'), findsOneWidget);
-      expect(find.text('CarlWang'), findsOneWidget);
+      expect(find.text('AliceChen'), findsOneWidget);
+      expect(find.text('BobHuang'), findsOneWidget);
 
       final filter = find.byKey(const ValueKey('status-filter'));
       expect(
@@ -191,7 +193,7 @@ void main() {
         find.descendant(of: filter, matching: find.text('Todo, No status')),
         findsOneWidget,
       );
-      expect(find.text('CarlWang'), findsNothing);
+      expect(find.text('BobHuang'), findsNothing);
       expect(find.text('New: 1'), findsOneWidget);
       expect(
         find.byKey(const ValueKey(IssueWatch(defaultRepository, ''))),
@@ -207,10 +209,7 @@ void main() {
         await tester.tap(find.text(entry.key));
         await tester.pumpAndSettle();
         expect(github.openedUrls.last.host, 'github.com');
-        expect(
-          github.openedUrls.last.path,
-          '/perfect-corp/YouCamPerfect/issues',
-        );
+        expect(github.openedUrls.last.path, '/example/ExampleApp/issues');
         expect(
           github.openedUrls.last.queryParameters['q'],
           'is:issue is:open ${entry.value}',
@@ -223,18 +222,18 @@ void main() {
       expect(await checked(), {'Todo': true, 'In review': false, '': false});
       expect(find.text('New: 1'), findsNothing);
 
-      const member = IssueWatch(defaultRepository, 'pft-AfraTsai');
+      const member = IssueWatch(defaultRepository, 'AliceChen');
       final bar = tester.getRect(find.byKey(const ValueKey(member)));
       await tester.tapAt(Offset(bar.center.dx, bar.top + bar.height / 4));
       await tester.pumpAndSettle();
-      expect(github.openedUrls.last.path, '/perfect-corp/YouCamPerfect/issues');
+      expect(github.openedUrls.last.path, '/example/ExampleApp/issues');
       expect(
         github.openedUrls.last.queryParameters['q'],
-        'is:issue is:open assignee:pft-AfraTsai -status:"In review" has:status',
+        'is:issue is:open assignee:AliceChen -status:"In review" has:status',
       );
       expect(github.openedUrls, hasLength(5));
       expect(find.text('Search on GitHub'), findsNothing);
-      expect(find.text('AfraTsai'), findsOneWidget);
+      expect(find.text('AliceChen'), findsOneWidget);
 
       await toggle(['Todo']);
       expect(find.text('All statuses hidden'), findsOneWidget);
@@ -244,7 +243,7 @@ void main() {
       );
 
       await toggle(['Todo', 'In review', '']);
-      expect(find.text('CarlWang'), findsOneWidget);
+      expect(find.text('BobHuang'), findsOneWidget);
       expect(await checked(), {'Todo': true, 'In review': true, '': true});
     },
   );
@@ -313,8 +312,8 @@ void main() {
     final monitor = IssueMonitor(
       watches: [const IssueWatch(defaultRepository)],
       openIssues: (_) async => IssueSnapshot([
-        _issue(42, 'Todo', assignees: ['pft-AfraTsai'], status: 'Todo'),
-        _issue(43, 'Review', assignees: ['pft-CarlWang'], status: 'In review'),
+        _issue(42, 'Todo', assignees: ['AliceChen'], status: 'Todo'),
+        _issue(43, 'Review', assignees: ['BobHuang'], status: 'In review'),
       ]),
     );
     await tester.pumpWidget(
@@ -332,14 +331,14 @@ void main() {
       find.descendant(of: filter, matching: find.text('Todo')),
       findsOneWidget,
     );
-    expect(find.text('AfraTsai'), findsOneWidget);
-    expect(find.text('CarlWang'), findsNothing);
+    expect(find.text('AliceChen'), findsOneWidget);
+    expect(find.text('BobHuang'), findsNothing);
   });
 
   testWidgets(
     'stacks issue statuses proportionally and highlights only the bar on hover',
     (tester) async {
-      const member = IssueWatch(defaultRepository, 'pft-AfraTsai');
+      const member = IssueWatch(defaultRepository, 'AliceChen');
       final monitor = IssueMonitor(
         watches: [const IssueWatch(defaultRepository)],
         openIssues: (_) async => IssueSnapshot([
@@ -409,9 +408,9 @@ void main() {
       await tester.pump();
       expect(segment('S1', hovered: true), findsOneWidget);
       expect(segment('S3', hovered: true), findsOneWidget);
-      expect(find.textContaining('AfraTsai · 3 '), findsNothing);
+      expect(find.textContaining('AliceChen · 3 '), findsNothing);
       expect(
-        find.descendant(of: bar, matching: find.text('AfraTsai')),
+        find.descendant(of: bar, matching: find.text('AliceChen')),
         findsOneWidget,
       );
       // Hovering a bar shows no popup.
@@ -437,7 +436,7 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1300, 374));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    const member = IssueWatch(defaultRepository, 'pft-CarolynHsu');
+    const member = IssueWatch(defaultRepository, 'CarolynLin');
     const otherMembers = [
       'One',
       'Two',
@@ -479,7 +478,7 @@ void main() {
     final bar = find.byKey(const ValueKey(member));
     final fullName = find.descendant(
       of: bar,
-      matching: find.text('CarolynHsu'),
+      matching: find.text('CarolynLin'),
     );
     final total = find.descendant(of: bar, matching: find.text('5'));
     final width = tester.getSize(fullName).width + tester.getSize(total).width;
@@ -837,10 +836,10 @@ void main() {
         _issue(
           1,
           'Credit',
-          assignees: ['pft-AfraTsai'],
+          assignees: ['AliceChen'],
           labels: ['ai-agent-credit'],
         ),
-        _issue(2, 'Other', assignees: ['pft-AfraTsai'], labels: ['bug']),
+        _issue(2, 'Other', assignees: ['AliceChen'], labels: ['bug']),
       ]),
       watches: [
         const IssueWatch.tagged('example/first', {'ai-agent-credit'}),
@@ -851,11 +850,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.textContaining('AfraTsai'));
+    await tester.tap(find.textContaining('AliceChen'));
     await tester.pumpAndSettle();
     expect(
       github.openedUrls.single.queryParameters['q'],
-      'is:issue is:open assignee:pft-AfraTsai label:"ai-agent-credit"',
+      'is:issue is:open assignee:AliceChen label:"ai-agent-credit"',
     );
   });
 

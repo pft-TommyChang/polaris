@@ -15,7 +15,7 @@ class WatchEditor extends StatefulWidget {
   final GitHubIssues github;
   final IssueWatch? editing;
 
-  /// Prefilled as "owner/" in the repo search (e.g. perfect-corp).
+  /// Prefilled as "owner/" in the repo search (e.g. example).
   final String? defaultOwner;
   final Future<String?> Function(IssueWatch) onSave;
 
@@ -182,7 +182,7 @@ class _ChoiceDialog extends StatefulWidget {
   final String searchHint;
   final Future<List<String>> Function(String) load;
 
-  /// Prefilled search text, cursor at the end (e.g. "perfect-corp/").
+  /// Prefilled search text, cursor at the end (e.g. "example/").
   final String initialText;
 
   @override

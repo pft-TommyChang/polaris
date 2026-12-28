@@ -25,7 +25,7 @@ class WatchedIssues {
 class IssueMonitor extends ChangeNotifier {
   IssueMonitor({
     required this.openIssues,
-    List<IssueWatch> watches = issueWatches,
+    List<IssueWatch> watches = const [],
     this.networkRetryDelays = const [
       Duration(seconds: 5),
       Duration(seconds: 15),

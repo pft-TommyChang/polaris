@@ -12,7 +12,7 @@ class WatchStore {
 
   Future<List<IssueWatch>> load() async {
     try {
-      if (!await file.exists()) return issueWatches;
+      if (!await file.exists()) return const [];
       final entries = jsonDecode(await file.readAsString()) as List;
       // The same repo + tags may be watched more than once. Older files
       // listed a repo once per assignee / status; those entries all read as
@@ -27,17 +27,17 @@ class WatchStore {
       }
       return watches;
     } on FormatException {
-      return _recoverDefaults();
+      return _recoverEmpty();
     } on TypeError {
-      return _recoverDefaults();
+      return _recoverEmpty();
     } on FileSystemException {
-      return _recoverDefaults();
+      return _recoverEmpty();
     }
   }
 
-  List<IssueWatch> _recoverDefaults() {
+  List<IssueWatch> _recoverEmpty() {
     loadWarning = 'Unable to read local settings. Showing default watches.';
-    return issueWatches;
+    return const [];
   }
 
   Future<void> save(List<IssueWatch> watches) async {

@@ -245,9 +245,9 @@ class _Avatar extends StatelessWidget {
   }
 }
 
-/// The owner most watches belong to (e.g. "perfect-corp"), to prefill the
-/// repo search; the default watch's owner when there are none.
-String usualOwner(List<IssueWatch> watches) {
+/// The owner most watches belong to (e.g. "example"), to prefill the
+/// repo search when there are saved watches.
+String? usualOwner(List<IssueWatch> watches) {
   final counts = <String, int>{};
   for (final watch in watches) {
     counts.update(
@@ -256,7 +256,7 @@ String usualOwner(List<IssueWatch> watches) {
       ifAbsent: () => 1,
     );
   }
-  if (counts.isEmpty) return defaultRepository.split('/').first;
+  if (counts.isEmpty) return null;
   return counts.entries
       .reduce((best, entry) => entry.value > best.value ? entry : best)
       .key;

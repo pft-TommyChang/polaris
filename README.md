@@ -1,6 +1,6 @@
 # Polaris
 
-Polaris 是沿用 Sirius 介面設計的 macOS GitHub Issue 監控器。第一次開啟時會載入 perfect-corp/YouCamPerfect 的八組預設監控。
+Polaris 是 macOS 的 GitHub Issue 監控器。第一次開啟時，從設定頁選擇要監控的 repo。
 
 ## 啟動
 

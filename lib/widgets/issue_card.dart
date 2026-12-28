@@ -155,14 +155,11 @@ class IssueCard extends StatelessWidget {
       ),
       child: Ink(
         decoration: BoxDecoration(
-          image: dark && !collapsed
-              ? const DecorationImage(
-                  image: AssetImage('assets/chart-background.jpg'),
-                  fit: BoxFit.cover,
-                  colorFilter: ColorFilter.mode(
-                    Color(0x40000000),
-                    BlendMode.darken,
-                  ),
+          gradient: dark && !collapsed
+              ? const RadialGradient(
+                  center: Alignment(0, -0.2),
+                  radius: 1.15,
+                  colors: [Color(0xff363a42), Color(0xff17191d)],
                 )
               : null,
         ),

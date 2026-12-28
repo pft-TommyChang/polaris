@@ -2,8 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-const defaultRepository = 'perfect-corp/YouCamPerfect';
-
 String plural(int count, String noun) =>
     '$count ${count == 1 ? noun : '${noun}s'}';
 
@@ -120,8 +118,6 @@ class IssueWatch {
   @override
   int get hashCode => _identity.hashCode;
 }
-
-const issueWatches = [IssueWatch.tagged(defaultRepository)];
 
 /// GitHub search terms keeping issues with any of [labels], matching
 /// [IssueSnapshot.withLabels]: `label:"a","b"` is an OR list and `''`
@@ -428,7 +424,7 @@ class GitHubIssues {
     }
 
     // "owner/name": that exact repo first (if it exists), then the owner's
-    // other repos named like it — "perfect-corp/ycv" also lists ycvbeauty.
+    // other repos named like it — "example/app" also lists app-tools.
     final full = RegExp(
       r'^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)$',
     ).firstMatch(address);
