@@ -41,6 +41,9 @@ class IssueListPage extends StatefulWidget {
   State<IssueListPage> createState() => _IssueListPageState();
 }
 
+/// Filter panel open / closed, per monitor (one per app run).
+final _openFilters = Expando<bool>('filtersOpen');
+
 class _IssueListPageState extends State<IssueListPage> {
   IssueMonitor get monitor => widget.monitor;
   GitHubIssues get github => widget.github;
@@ -55,6 +58,14 @@ class _IssueListPageState extends State<IssueListPage> {
   /// The page's People row: selected assignee logins (`''` = unassigned);
   /// `null` = everyone.
   Set<String>? _people;
+
+  /// Repos whose issues are folded away on the all-repos page.
+  final _collapsedRepos = <String>{};
+
+  /// Whether the Tags / People filters are expanded; remembered for the
+  /// app session.
+  bool get _filtersOpen => _openFilters[monitor] ?? false;
+  set _filtersOpen(bool open) => _openFilters[monitor] = open;
 
   bool _hasPerson(GitHubIssue issue) {
     final people = _people;
@@ -182,10 +193,15 @@ class _IssueListPageState extends State<IssueListPage> {
         final rows = [
           for (final section in sections) ...[
             if (grouped) (repository: section.repository, issue: null),
-            for (final issue in section.issues)
-              (repository: section.repository, issue: issue),
+            if (!_collapsedRepos.contains(section.repository))
+              for (final issue in section.issues)
+                (repository: section.repository, issue: issue),
           ],
         ];
+        final repoCounts = {
+          for (final section in sections)
+            section.repository: section.issues.length,
+        };
         return Scaffold(
           appBar: AppBar(
             title: Text(switch (watch.assignee) {
@@ -234,6 +250,18 @@ class _IssueListPageState extends State<IssueListPage> {
                           _BoxHeader(
                             palette: palette,
                             count: snapshot == null ? null : count,
+                            // "5 / 23" while the filters hide some issues.
+                            total: _tags == null && _people == null
+                                ? null
+                                : pageIssues.length,
+                            activeFilters: [_tags, _people].nonNulls.length,
+                            filtersOpen: _filtersOpen,
+                            onToggleFilters:
+                                tagOptions.isEmpty && peopleOptions.isEmpty
+                                ? null
+                                : () => setState(
+                                    () => _filtersOpen = !_filtersOpen,
+                                  ),
                             scope: grouped
                                 ? plural(watches.length, 'repo')
                                 : watch.repoName,
@@ -243,27 +271,69 @@ class _IssueListPageState extends State<IssueListPage> {
                             refreshing: monitor.refreshing,
                             onRefresh: monitor.refresh,
                           ),
-                          if (tagOptions.isNotEmpty)
-                            _FilterBar(
-                              palette: palette,
-                              icon: Icons.sell_outlined,
-                              title: 'Tags',
-                              keyName: 'tag',
-                              options: tagOptions,
-                              selected: _tags,
-                              onChanged: (tags) => setState(() => _tags = tags),
-                            ),
-                          if (peopleOptions.isNotEmpty)
-                            _FilterBar(
-                              palette: palette,
-                              icon: Icons.person_outline,
-                              title: 'People',
-                              keyName: 'person',
-                              options: peopleOptions,
-                              selected: _people,
-                              onChanged: (people) =>
-                                  setState(() => _people = people),
-                            ),
+                          // Collapsible filters; when collapsed but active, a
+                          // one-line summary keeps the filtering visible.
+                          AnimatedSize(
+                            duration: const Duration(milliseconds: 180),
+                            curve: Curves.easeInOut,
+                            alignment: Alignment.topCenter,
+                            child: !_filtersOpen
+                                ? _FilterSummary(
+                                    palette: palette,
+                                    parts: [
+                                      if (_tags case final tags?)
+                                        (
+                                          'Tags',
+                                          [
+                                            for (final option in tagOptions)
+                                              if (tags.contains(option.value))
+                                                option.label,
+                                          ],
+                                        ),
+                                      if (_people case final people?)
+                                        (
+                                          'People',
+                                          [
+                                            for (final option in peopleOptions)
+                                              if (people.contains(option.value))
+                                                option.label,
+                                          ],
+                                        ),
+                                    ],
+                                    onReset: () => setState(() {
+                                      _tags = null;
+                                      _people = null;
+                                    }),
+                                  )
+                                : Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      if (tagOptions.isNotEmpty)
+                                        _FilterBar(
+                                          palette: palette,
+                                          icon: Icons.sell_outlined,
+                                          title: 'Tags',
+                                          keyName: 'tag',
+                                          options: tagOptions,
+                                          selected: _tags,
+                                          onChanged: (tags) =>
+                                              setState(() => _tags = tags),
+                                        ),
+                                      if (peopleOptions.isNotEmpty)
+                                        _FilterBar(
+                                          palette: palette,
+                                          icon: Icons.person_outline,
+                                          title: 'People',
+                                          keyName: 'person',
+                                          options: peopleOptions,
+                                          selected: _people,
+                                          onChanged: (people) =>
+                                              setState(() => _people = people),
+                                        ),
+                                    ],
+                                  ),
+                          ),
                           if (snapshot == null)
                             Expanded(
                               child: Center(
@@ -300,6 +370,17 @@ class _IssueListPageState extends State<IssueListPage> {
                                         ? _RepoHeader(
                                             repository: repository,
                                             palette: palette,
+                                            count: repoCounts[repository] ?? 0,
+                                            collapsed: _collapsedRepos.contains(
+                                              repository,
+                                            ),
+                                            onToggle: () => setState(() {
+                                              if (!_collapsedRepos.remove(
+                                                repository,
+                                              )) {
+                                                _collapsedRepos.add(repository);
+                                              }
+                                            }),
                                           )
                                         : _IssueRow(
                                             repository: repository,
@@ -437,31 +518,28 @@ class _FilterBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final selected = this.selected;
-    // Small icon buttons under the "Tags" label: All and Clear.
-    Widget action(
-      String key,
-      IconData icon,
-      String label,
-      VoidCallback? onPressed,
-    ) => Tooltip(
-      message: label,
-      child: InkResponse(
-        key: ValueKey(key),
-        onTap: onPressed,
-        radius: 12,
-        child: Padding(
-          padding: const EdgeInsets.all(3),
-          child: Icon(
-            icon,
-            size: 16,
-            // Enabled: white (the page's text color; dark text in light mode).
-            color: onPressed == null
-                ? palette.muted.withValues(alpha: 0.4)
-                : palette.text,
+    // Small text links under the title: All / None.
+    Widget action(String key, String text, String tip, VoidCallback? onTap) =>
+        Tooltip(
+          message: tip,
+          child: InkWell(
+            key: ValueKey(key),
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(4),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
+              child: Text(
+                text,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: onTap == null
+                      ? palette.muted.withValues(alpha: 0.4)
+                      : palette.link,
+                ),
+              ),
+            ),
           ),
-        ),
-      ),
-    );
+        );
     return Container(
       decoration: BoxDecoration(
         color: palette.headerBackground,
@@ -496,16 +574,15 @@ class _FilterBar extends StatelessWidget {
                 children: [
                   action(
                     'issue-${keyName}s-all',
-                    Icons.done_all,
+                    'All',
                     'Select all ${title.toLowerCase()}',
                     selected == null ? null : () => onChanged(null),
                   ),
-                  const SizedBox(width: 4),
+                  Text('·', style: TextStyle(color: palette.muted)),
                   action(
                     'issue-${keyName}s-clear',
-                    // The undo of done_all: a check mark struck through.
-                    Icons.remove_done,
-                    'Clear all ${title.toLowerCase()}',
+                    'None',
+                    'Unselect all ${title.toLowerCase()}',
                     selected?.isEmpty == true ? null : () => onChanged({}),
                   ),
                 ],
@@ -567,10 +644,20 @@ class _BoxHeader extends StatelessWidget {
     required this.scopeTooltip,
     required this.refreshing,
     required this.onRefresh,
+    this.total,
+    this.activeFilters = 0,
+    this.filtersOpen = false,
+    this.onToggleFilters,
   });
 
   final _GitHubPalette palette;
   final int? count;
+
+  /// Before filtering; shown as "count / total" while filters are on.
+  final int? total;
+  final int activeFilters;
+  final bool filtersOpen;
+  final VoidCallback? onToggleFilters;
   final String scope;
   final String scopeTooltip;
   final bool refreshing;
@@ -581,78 +668,118 @@ class _BoxHeader extends StatelessWidget {
     return Container(
       color: palette.headerBackground,
       padding: const EdgeInsets.fromLTRB(14, 9, 14, 9),
-      child: Row(
-        children: [
-          Icon(Icons.adjust, size: 16, color: palette.text),
-          const SizedBox(width: 6),
-          Text(
-            'Open',
-            style: TextStyle(
-              color: palette.text,
-              fontWeight: FontWeight.w600,
-              fontSize: 14,
-            ),
-          ),
-          if (count != null) ...[
-            const SizedBox(width: 6),
-            _CounterPill(count: count!, palette: palette),
-          ],
-          const SizedBox(width: 12),
-          Expanded(
-            child: Tooltip(
-              message: scopeTooltip,
-              child: Text(
-                scope,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.end,
-                style: TextStyle(color: palette.muted, fontSize: 13),
-              ),
-            ),
-          ),
-          const SizedBox(width: 4),
-          // Reload; a small spinner while refreshing.
-          SizedBox.square(
-            dimension: 24,
-            child: refreshing
-                ? const Center(
-                    child: SizedBox.square(
-                      dimension: 13,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  )
-                : IconButton(
-                    key: const ValueKey('issue-list-refresh'),
-                    tooltip: 'Refresh',
-                    onPressed: onRefresh,
-                    padding: EdgeInsets.zero,
-                    iconSize: 16,
-                    color: palette.muted,
-                    icon: const Icon(Icons.refresh),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // Leave room for the reload button.
+          final maxLeft = math.max(0.0, constraints.maxWidth - 40);
+          return Row(
+            children: [
+              // Open, its count and Filter at their natural width (scaling down
+              // only if the window is too narrow); repo and reload stay right.
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxLeft),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.adjust, size: 16, color: palette.text),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Open',
+                        style: TextStyle(
+                          color: palette.text,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 14,
+                        ),
+                      ),
+                      if (count != null) ...[
+                        const SizedBox(width: 6),
+                        _CounterPill(
+                          key: const ValueKey('open-count'),
+                          count: count!,
+                          total: total,
+                          palette: palette,
+                        ),
+                      ],
+                      if (onToggleFilters case final toggle?) ...[
+                        const SizedBox(width: 8),
+                        _FilterToggle(
+                          palette: palette,
+                          active: activeFilters,
+                          open: filtersOpen,
+                          onTap: toggle,
+                          showLabel: MediaQuery.sizeOf(context).width >= 380,
+                        ),
+                      ],
+                    ],
                   ),
-          ),
-        ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Tooltip(
+                  message: scopeTooltip,
+                  child: Text(
+                    scope,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                    style: TextStyle(color: palette.muted, fontSize: 13),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              // Reload; a small spinner while refreshing.
+              SizedBox.square(
+                dimension: 24,
+                child: refreshing
+                    ? const Center(
+                        child: SizedBox.square(
+                          dimension: 13,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      )
+                    : IconButton(
+                        key: const ValueKey('issue-list-refresh'),
+                        tooltip: 'Refresh',
+                        onPressed: onRefresh,
+                        padding: EdgeInsets.zero,
+                        iconSize: 16,
+                        color: palette.muted,
+                        icon: const Icon(Icons.refresh),
+                      ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 }
 
 class _CounterPill extends StatelessWidget {
-  const _CounterPill({required this.count, required this.palette});
+  const _CounterPill({
+    super.key,
+    required this.count,
+    required this.palette,
+    this.total,
+  });
 
   final int count;
+  final int? total;
   final _GitHubPalette palette;
 
   @override
   Widget build(BuildContext context) => Container(
-    key: const ValueKey('open-count'),
     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
     decoration: BoxDecoration(
       color: palette.dark ? const Color(0x33656c76) : const Color(0x26818b98),
       borderRadius: BorderRadius.circular(10),
     ),
     child: Text(
-      '$count',
+      total == null ? '$count' : '$count / $total',
       style: TextStyle(
         color: palette.text,
         fontSize: 12,
@@ -662,29 +789,181 @@ class _CounterPill extends StatelessWidget {
   );
 }
 
+/// Header button that opens / closes the filters; shows how many filters
+/// are on.
+class _FilterToggle extends StatelessWidget {
+  const _FilterToggle({
+    required this.palette,
+    required this.active,
+    required this.open,
+    required this.onTap,
+    this.showLabel = true,
+  });
+
+  final _GitHubPalette palette;
+  final int active;
+  final bool open;
+  final VoidCallback onTap;
+
+  /// "Filter" next to the icon; dropped in narrow windows.
+  final bool showLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = active > 0 ? palette.link : palette.muted;
+    return InkWell(
+      key: const ValueKey('issue-filters-toggle'),
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(6, 2, 2, 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              active > 0 ? Icons.filter_alt : Icons.filter_alt_outlined,
+              size: 14,
+              color: color,
+            ),
+            if (showLabel) ...[
+              const SizedBox(width: 3),
+              Text('Filter', style: TextStyle(color: color, fontSize: 12)),
+            ],
+            if (active > 0) ...[
+              const SizedBox(width: 4),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5),
+                decoration: BoxDecoration(
+                  color: palette.link.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  '$active',
+                  style: TextStyle(color: palette.link, fontSize: 10),
+                ),
+              ),
+            ],
+            Icon(
+              open ? Icons.arrow_drop_up : Icons.arrow_drop_down,
+              size: 18,
+              color: color,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One line under the header while the filters are collapsed but on:
+/// "Tags: bug, iOS · People: Alice" and Reset. Nothing when no filter is on.
+class _FilterSummary extends StatelessWidget {
+  const _FilterSummary({
+    required this.palette,
+    required this.parts,
+    required this.onReset,
+  });
+
+  final _GitHubPalette palette;
+  final List<(String, List<String>)> parts;
+  final VoidCallback onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    if (parts.isEmpty) return const SizedBox(width: double.infinity);
+    final summary = [
+      for (final (title, names) in parts)
+        '$title: ${names.isEmpty ? 'none' : names.join(', ')}',
+    ].join('  ·  ');
+    return Container(
+      key: const ValueKey('issue-filters-summary'),
+      decoration: BoxDecoration(
+        color: palette.headerBackground,
+        border: Border(top: BorderSide(color: palette.border)),
+      ),
+      padding: const EdgeInsets.fromLTRB(14, 4, 8, 4),
+      child: Row(
+        children: [
+          Icon(Icons.filter_alt, size: 13, color: palette.link),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              summary,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: palette.muted, fontSize: 12),
+            ),
+          ),
+          TextButton(
+            key: const ValueKey('issue-filters-reset'),
+            style: const ButtonStyle(
+              visualDensity: VisualDensity.compact,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              padding: WidgetStatePropertyAll(
+                EdgeInsets.symmetric(horizontal: 6),
+              ),
+              minimumSize: WidgetStatePropertyAll(Size(0, 22)),
+            ),
+            onPressed: onReset,
+            child: const Text('Reset', style: TextStyle(fontSize: 12)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A repo's heading on the all-repos page; tap to fold its issues away.
 class _RepoHeader extends StatelessWidget {
-  const _RepoHeader({required this.repository, required this.palette});
+  const _RepoHeader({
+    required this.repository,
+    required this.palette,
+    required this.count,
+    required this.collapsed,
+    required this.onToggle,
+  });
 
   final String repository;
   final _GitHubPalette palette;
+  final int count;
+  final bool collapsed;
+  final VoidCallback onToggle;
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => Material(
     color: palette.headerBackground,
-    padding: const EdgeInsets.fromLTRB(14, 7, 14, 7),
-    child: Row(
-      children: [
-        Icon(Icons.book_outlined, size: 14, color: palette.muted),
-        const SizedBox(width: 6),
-        Text(
-          repository,
-          style: TextStyle(
-            color: palette.text,
-            fontWeight: FontWeight.w600,
-            fontSize: 13,
-          ),
+    child: InkWell(
+      key: ValueKey('repo-header-$repository'),
+      onTap: onToggle,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 7, 14, 7),
+        child: Row(
+          children: [
+            Icon(
+              collapsed ? Icons.arrow_right : Icons.arrow_drop_down,
+              size: 18,
+              color: palette.muted,
+            ),
+            const SizedBox(width: 2),
+            Icon(Icons.book_outlined, size: 14, color: palette.muted),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                repository,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: palette.text,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            _CounterPill(count: count, palette: palette),
+          ],
         ),
-      ],
+      ),
     ),
   );
 }

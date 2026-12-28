@@ -1263,6 +1263,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('first'));
     await tester.pumpAndSettle();
+    // Filters start collapsed; open them.
+    await tester.tap(find.byKey(const ValueKey('issue-filters-toggle')));
+    await tester.pumpAndSettle();
 
     final titles = ['Bug only', 'Phone only', 'Both', 'Plain'];
     List<String> shown() => [
@@ -1288,7 +1291,7 @@ void main() {
       );
     }
     expect(find.byTooltip('Select all tags'), findsOneWidget);
-    expect(find.byTooltip('Clear all tags'), findsOneWidget);
+    expect(find.byTooltip('Unselect all tags'), findsOneWidget);
     expect(shown(), titles);
 
     // Unselect bug: issues that only have bug drop out.
@@ -1300,6 +1303,13 @@ void main() {
 
     await tap('issue-tag-iOS');
     expect(shown(), ['Phone only', 'Both']);
+    // Filtered: "2 / 4" issues in the header.
+    expect(find.text('2 / 4'), findsOneWidget);
+    // Collapsed while filtering: a one-line summary with Reset.
+    await tap('issue-filters-toggle');
+    expect(find.byKey(const ValueKey('issue-tags')), findsNothing);
+    expect(find.text('Tags: iOS'), findsOneWidget);
+    await tap('issue-filters-toggle');
     await tester.tap(find.text('Search on GitHub'));
     await tester.pumpAndSettle();
     expect(
@@ -1309,6 +1319,15 @@ void main() {
 
     await tap('issue-tags-all');
     expect(shown(), titles);
+    expect(find.text('4 / 4'), findsNothing);
+
+    // Reset from the collapsed summary clears every filter.
+    await tap('issue-tags-clear');
+    await tap('issue-filters-toggle');
+    await tap('issue-filters-reset');
+    expect(shown(), titles);
+    expect(find.byKey(const ValueKey('issue-filters-summary')), findsNothing);
+    await tap('issue-filters-toggle');
 
     // The header has no filter note, and a reload button.
     expect(find.textContaining('Filtered'), findsNothing);
@@ -1458,6 +1477,22 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('first'));
     await tester.pumpAndSettle();
+    // Header: repo name and reload sit at the right end.
+    final reload = tester.getRect(
+      find.byKey(const ValueKey('issue-list-refresh')),
+    );
+    final repoName = tester.getRect(
+      find.descendant(
+        of: find.byType(Scaffold).last,
+        matching: find.text('first'),
+      ),
+    );
+    expect(reload.right, greaterThan(600 - 40));
+    expect(reload.left - repoName.right, lessThan(12));
+
+    // Filters start collapsed; open them.
+    await tester.tap(find.byKey(const ValueKey('issue-filters-toggle')));
+    await tester.pumpAndSettle();
 
     final titles = ['Alice bug', 'Alice phone', 'Bob bug', 'Nobody'];
     List<String> shown() => [
@@ -1534,6 +1569,46 @@ void main() {
         )
         .data!;
     expect(count(), '2');
+  });
+
+  testWidgets('all-repos page: a repo heading folds its issues away', (
+    tester,
+  ) async {
+    final monitor = IssueMonitor(
+      openIssues: (repository) async =>
+          IssueSnapshot([_issue(1, 'Issue in $repository')]),
+      watches: [
+        const IssueWatch.tagged('example/first'),
+        const IssueWatch.tagged('example/second'),
+      ],
+    );
+    await tester.pumpWidget(
+      PolarisApp(
+        monitor: monitor,
+        github: _GitHubFixture(),
+        store: _MemoryStore(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('View all open issues'));
+    await tester.pumpAndSettle();
+
+    final first = find.text('Issue in example/first');
+    final second = find.text('Issue in example/second');
+    expect(first, findsOneWidget);
+    expect(second, findsOneWidget);
+
+    final heading = find.byKey(const ValueKey('repo-header-example/first'));
+    // The heading counts its issues.
+    expect(find.descendant(of: heading, matching: find.text('1')), findsOne);
+    await tester.tap(heading);
+    await tester.pumpAndSettle();
+    expect(first, findsNothing);
+    expect(second, findsOneWidget);
+
+    await tester.tap(heading);
+    await tester.pumpAndSettle();
+    expect(first, findsOneWidget);
   });
 }
 
