@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
+import 'dart:math' as math;
 
-import '../github_issues.dart';
+import 'package:flutter/material.dart';
 
 extension StatusStyle on String {
   /// Status color, matching Sirius' `other` tags (PM / QA / RD).
@@ -38,100 +38,185 @@ extension StatusStyle on String {
   };
 }
 
-/// Toolbar dropdown listing every status with a checkbox. The menu stays
-/// open while toggling so several statuses can be changed at once.
-class StatusFilterMenu extends StatelessWidget {
-  const StatusFilterMenu({
-    super.key,
-    required this.statuses,
-    required this.hidden,
-    required this.countFor,
-    required this.onToggle,
-  });
+/// The statuses of a GitHub project, in its order; Setting → Status lists
+/// them even before any issue has them.
+const projectStatuses = [
+  'Draft',
+  'Backlog',
+  'Todo',
+  'In progress',
+  'In review',
+];
 
-  final Iterable<String> statuses;
-  final Set<String> hidden;
-  final int? Function(String status) countFor;
-  final ValueChanged<String> onToggle;
+/// Which statuses the cards show (Setting → Status). Until the user picks,
+/// only [defaultStatuses] are shown (or everything, if no issue has them).
+class StatusFilter extends ChangeNotifier {
+  StatusFilter(this._hidden, {required this.onChanged});
+
+  /// Setting → Status one-tap choices: what each team works on.
+  static const presets = {
+    'RD': {'Todo', 'In progress'},
+    'QA': {'In review', 'Backlog'},
+  };
+
+  /// The RD preset.
+  static const defaultStatuses = {'Todo', 'In progress'};
+
+  /// Shows exactly [shown] (any capitalization) among [statuses].
+  void apply(Set<String> shown, Set<String> statuses) {
+    final names = {for (final name in shown) name.toLowerCase()};
+    _hidden = {
+      for (final status in statuses)
+        if (!names.contains(status.toLowerCase())) status,
+    };
+    notifyListeners();
+    onChanged({..._hidden!});
+  }
+
+  /// Whether exactly [shown] is visible among [statuses].
+  bool showsOnly(Set<String> shown, Set<String> statuses) {
+    final names = {for (final name in shown) name.toLowerCase()};
+    final hidden = hiddenAmong(statuses);
+    return statuses.every(
+      (status) =>
+          names.contains(status.toLowerCase()) != hidden.contains(status),
+    );
+  }
+
+  /// Hidden statuses as saved; null = never chosen.
+  Set<String>? _hidden;
+
+  /// Called with the full hidden set after every change, to save it.
+  final ValueChanged<Set<String>> onChanged;
+
+  /// The hidden ones among [statuses].
+  Set<String> hiddenAmong(Set<String> statuses) =>
+      _hidden?.intersection(statuses) ??
+      (statuses.any(defaultStatuses.contains)
+          ? statuses.difference(defaultStatuses)
+          : <String>{});
+
+  void toggle(String status, Set<String> statuses) {
+    final hidden = {..._hidden ?? hiddenAmong(statuses)};
+    if (!hidden.remove(status)) hidden.add(status);
+    _hidden = hidden;
+    notifyListeners();
+    onChanged({...hidden});
+  }
+}
+
+/// An issue's project status drawn the way GitHub's issue list does: a
+/// ring that fills as work progresses (Draft dashed, Backlog dotted, Todo ¼,
+/// In progress ½, In review ¾, Done a purple check). No status, or one
+/// GitHub doesn't ship, shows the plain open-issue icon.
+class GitHubStatusIcon extends StatelessWidget {
+  const GitHubStatusIcon({super.key, required this.status, this.size = 16});
+
+  final String? status;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final shown = [
-      for (final status in statuses)
-        if (!hidden.contains(status)) status.statusLabel,
-    ];
-    final summary = hidden.isEmpty
-        ? 'All statuses'
-        : shown.isEmpty
-        ? 'No statuses'
-        : shown.join(', ');
-    const textStyle = TextStyle(fontWeight: FontWeight.w600, fontSize: 12);
-
-    return MenuAnchor(
-      menuChildren: [
-        for (final status in statuses)
-          CheckboxMenuButton(
-            key: ValueKey('status-toggle-$status'),
-            value: !hidden.contains(status),
-            closeOnActivate: false,
-            onChanged: (_) => onToggle(status),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 120),
-              child: Row(
-                children: [
-                  Expanded(child: Text(status.statusLabel)),
-                  const SizedBox(width: 16),
-                  Text(
-                    countFor(status)?.toString() ?? '—',
-                    style: TextStyle(color: scheme.onSurfaceVariant),
-                  ),
-                ],
-              ),
-            ),
-          ),
-      ],
-      // Described for screen readers only; no hover popup.
-      builder: (context, controller, _) => Semantics(
-        tooltip: 'Filter statuses',
-        child: InkWell(
-          key: const ValueKey('status-filter'),
-          customBorder: const StadiumBorder(),
-          onTap: () =>
-              controller.isOpen ? controller.close() : controller.open(),
-          child: Ink(
-            decoration: ShapeDecoration(
-              shape: StadiumBorder(
-                side: BorderSide(
-                  color: hidden.isEmpty
-                      ? scheme.outlineVariant
-                      : scheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-            padding: const EdgeInsets.fromLTRB(10, 5, 6, 5),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  hidden.isEmpty ? Icons.filter_list : Icons.filter_list_alt,
-                  size: 16,
-                ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    summary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: textStyle,
-                  ),
-                ),
-                const Icon(Icons.arrow_drop_down, size: 20),
-              ],
-            ),
-          ),
+    final kind = switch (status?.toLowerCase()) {
+      'draft' => _StatusKind.draft,
+      'todo' => _StatusKind.todo,
+      'in progress' => _StatusKind.inProgress,
+      'in review' => _StatusKind.inReview,
+      'done' => _StatusKind.done,
+      _ => _StatusKind.open, // Backlog, none, or a custom status
+    };
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    // GitHub's muted / done (purple) / open (green).
+    final color = switch (kind) {
+      _StatusKind.draft =>
+        dark ? const Color(0xff9198a1) : const Color(0xff59636e),
+      _StatusKind.done =>
+        dark ? const Color(0xffab7df8) : const Color(0xff8250df),
+      _ => dark ? const Color(0xff3fb950) : const Color(0xff1a7f37),
+    };
+    return SizedBox.square(
+      key: ValueKey('status-icon-${kind.name}'),
+      dimension: size,
+      child: FittedBox(
+        child: SizedBox.square(
+          dimension: 16,
+          child: CustomPaint(painter: _StatusPainter(kind, color)),
         ),
       ),
     );
   }
+}
+
+enum _StatusKind { open, draft, todo, inProgress, inReview, done }
+
+class _StatusPainter extends CustomPainter {
+  const _StatusPainter(this.kind, this.color);
+
+  final _StatusKind kind;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final ring = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    final fill = Paint()..color = color;
+    const radius = 6.5;
+
+    if (kind == _StatusKind.draft) {
+      // Dashed ring: 12 short arcs.
+      const dashes = 12;
+      const sweep = 2 * math.pi / dashes;
+      for (var i = 0; i < dashes; i++) {
+        canvas.drawArc(
+          Rect.fromCircle(center: center, radius: radius),
+          i * sweep,
+          sweep * 0.55,
+          false,
+          ring,
+        );
+      }
+      return;
+    }
+    canvas.drawCircle(center, radius, ring);
+    switch (kind) {
+      case _StatusKind.open:
+        canvas.drawCircle(center, 1.6, fill);
+      case _StatusKind.todo || _StatusKind.inProgress || _StatusKind.inReview:
+        final fraction = switch (kind) {
+          _StatusKind.todo => 0.25,
+          _StatusKind.inProgress => 0.5,
+          _ => 0.75,
+        };
+        canvas.drawArc(
+          Rect.fromCircle(center: center, radius: 3.6),
+          -math.pi / 2,
+          2 * math.pi * fraction,
+          true,
+          fill,
+        );
+      case _StatusKind.done:
+        final check = Path()
+          ..moveTo(center.dx - 3, center.dy)
+          ..lineTo(center.dx - 0.8, center.dy + 2.2)
+          ..lineTo(center.dx + 3.2, center.dy - 2.2);
+        canvas.drawPath(
+          check,
+          Paint()
+            ..color = color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.6
+            ..strokeCap = StrokeCap.round
+            ..strokeJoin = StrokeJoin.round,
+        );
+      case _StatusKind.draft:
+        break;
+    }
+  }
+
+  @override
+  bool shouldRepaint(_StatusPainter old) =>
+      old.kind != kind || old.color != color;
 }

@@ -8,6 +8,7 @@ import '../issue_monitor.dart';
 import 'github_link.dart';
 import 'label_filter_page.dart';
 import 'label_pill.dart';
+import 'status_style.dart';
 
 class IssueListPage extends StatefulWidget {
   IssueListPage({
@@ -1012,7 +1013,7 @@ class _IssueRowState extends State<_IssueRow> {
                 child: Tooltip(
                   // GitHub's own status name ("In review", not "Review").
                   message: status ?? 'Open',
-                  child: _StatusIcon(status: status, palette: palette),
+                  child: GitHubStatusIcon(status: status),
                 ),
               ),
               const SizedBox(width: 8),
@@ -1178,111 +1179,4 @@ class _AvatarStack extends StatelessWidget {
       ),
     );
   }
-}
-
-/// An issue's project status drawn the way GitHub's issue list does: a
-/// ring that fills as work progresses (Draft dashed, Backlog dotted, Todo ¼,
-/// In progress ½, In review ¾, Done a purple check). No status, or one
-/// GitHub doesn't ship, shows the plain open-issue icon.
-class _StatusIcon extends StatelessWidget {
-  const _StatusIcon({required this.status, required this.palette});
-
-  final String? status;
-  final _GitHubPalette palette;
-
-  @override
-  Widget build(BuildContext context) {
-    final kind = switch (status?.toLowerCase()) {
-      'draft' => _StatusKind.draft,
-      'todo' => _StatusKind.todo,
-      'in progress' => _StatusKind.inProgress,
-      'in review' => _StatusKind.inReview,
-      'done' => _StatusKind.done,
-      _ => _StatusKind.open, // Backlog, none, or a custom status
-    };
-    final color = switch (kind) {
-      _StatusKind.draft => palette.muted,
-      _StatusKind.done => palette.done,
-      _ => palette.open,
-    };
-    return SizedBox.square(
-      key: ValueKey('status-icon-${kind.name}'),
-      dimension: 16,
-      child: CustomPaint(painter: _StatusPainter(kind, color)),
-    );
-  }
-}
-
-enum _StatusKind { open, draft, todo, inProgress, inReview, done }
-
-class _StatusPainter extends CustomPainter {
-  const _StatusPainter(this.kind, this.color);
-
-  final _StatusKind kind;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    final ring = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5;
-    final fill = Paint()..color = color;
-    const radius = 6.5;
-
-    if (kind == _StatusKind.draft) {
-      // Dashed ring: 12 short arcs.
-      const dashes = 12;
-      const sweep = 2 * math.pi / dashes;
-      for (var i = 0; i < dashes; i++) {
-        canvas.drawArc(
-          Rect.fromCircle(center: center, radius: radius),
-          i * sweep,
-          sweep * 0.55,
-          false,
-          ring,
-        );
-      }
-      return;
-    }
-    canvas.drawCircle(center, radius, ring);
-    switch (kind) {
-      case _StatusKind.open:
-        canvas.drawCircle(center, 1.6, fill);
-      case _StatusKind.todo || _StatusKind.inProgress || _StatusKind.inReview:
-        final fraction = switch (kind) {
-          _StatusKind.todo => 0.25,
-          _StatusKind.inProgress => 0.5,
-          _ => 0.75,
-        };
-        canvas.drawArc(
-          Rect.fromCircle(center: center, radius: 3.6),
-          -math.pi / 2,
-          2 * math.pi * fraction,
-          true,
-          fill,
-        );
-      case _StatusKind.done:
-        final check = Path()
-          ..moveTo(center.dx - 3, center.dy)
-          ..lineTo(center.dx - 0.8, center.dy + 2.2)
-          ..lineTo(center.dx + 3.2, center.dy - 2.2);
-        canvas.drawPath(
-          check,
-          Paint()
-            ..color = color
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.6
-            ..strokeCap = StrokeCap.round
-            ..strokeJoin = StrokeJoin.round,
-        );
-      case _StatusKind.draft:
-        break;
-    }
-  }
-
-  @override
-  bool shouldRepaint(_StatusPainter old) =>
-      old.kind != kind || old.color != color;
 }

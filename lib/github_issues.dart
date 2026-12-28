@@ -2,6 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+/// Everyday bug-tracking tags (type, severity, platform, app). Everything
+/// else counts as a feature tag; lists show features first.
+const basicTags = {'bug', 's1', 's2', 's3', 'ios', 'android', 'ycp'};
+
+/// A [basicTags] tag, or `''` (no labels).
+bool isBasicTag(String name) =>
+    name.isEmpty || basicTags.contains(name.toLowerCase());
+
 /// A login without the "pft-" company prefix, as shown in charts and lists.
 String shortLogin(String login) =>
     login.startsWith('pft-') ? login.substring(4) : login;

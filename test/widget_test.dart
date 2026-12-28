@@ -136,42 +136,43 @@ void main() {
       expect(find.text('AliceChen'), findsOneWidget);
       expect(find.text('BobHuang'), findsOneWidget);
 
-      final filter = find.byKey(const ValueKey('status-filter'));
-      expect(
-        find.descendant(of: filter, matching: find.text('All statuses')),
-        findsOneWidget,
+      // The status filter lives in Setting → Status.
+      Finder item(String status) => find.descendant(
+        of: find.byKey(ValueKey('setting-status-$status')),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Switch || widget is CupertinoSwitch,
+        ),
       );
-      Finder item(String status) => find.byWidgetPredicate(
-        (widget) =>
-            widget is CheckboxMenuButton &&
-            widget.key == ValueKey('status-toggle-$status'),
-      );
-      Future<void> closeMenu() async {
-        await tester.tap(filter);
+      Future<void> openSettings() async {
+        await tester.tap(find.byTooltip('Settings'));
         await tester.pumpAndSettle();
-        expect(item('Todo'), findsNothing);
+      }
+
+      Future<void> closeSettings() async {
+        await tester.pageBack();
+        await tester.pumpAndSettle();
       }
 
       Future<void> toggle(List<String> statuses) async {
-        await tester.tap(filter);
-        await tester.pumpAndSettle();
+        await openSettings();
         for (final status in statuses) {
-          // The menu stays open so several statuses can be toggled.
           await tester.tap(item(status));
           await tester.pumpAndSettle();
-          expect(item(status), findsOneWidget);
         }
-        await closeMenu();
+        await closeSettings();
       }
 
       Future<Map<String, bool>> checked() async {
-        await tester.tap(filter);
-        await tester.pumpAndSettle();
+        await openSettings();
         final values = {
           for (final status in ['Todo', 'In review', ''])
-            status: tester.widget<CheckboxMenuButton>(item(status)).value!,
+            status: switch (tester.widget(item(status))) {
+              final Switch toggle => toggle.value,
+              final CupertinoSwitch toggle => toggle.value,
+              _ => throw StateError('no switch'),
+            },
         };
-        await closeMenu();
+        await closeSettings();
         return values;
       }
 
@@ -189,10 +190,6 @@ void main() {
       await toggle(['In review']);
       expect(await checked(), {'Todo': true, 'In review': false, '': true});
       expect(store.hiddenStatuses, {'In review'});
-      expect(
-        find.descendant(of: filter, matching: find.text('Todo, No status')),
-        findsOneWidget,
-      );
       expect(find.text('BobHuang'), findsNothing);
       expect(find.text('New: 1'), findsOneWidget);
       expect(
@@ -237,10 +234,6 @@ void main() {
 
       await toggle(['Todo']);
       expect(find.text('All statuses hidden'), findsOneWidget);
-      expect(
-        find.descendant(of: filter, matching: find.text('No statuses')),
-        findsOneWidget,
-      );
 
       await toggle(['Todo', 'In review', '']);
       expect(find.text('BobHuang'), findsOneWidget);
@@ -332,13 +325,121 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final filter = find.byKey(const ValueKey('status-filter'));
-    expect(
-      find.descendant(of: filter, matching: find.text('Todo')),
-      findsOneWidget,
-    );
     expect(find.text('AliceChen'), findsOneWidget);
     expect(find.text('BobHuang'), findsNothing);
+  });
+
+  testWidgets('shows Todo and In progress until a status filter is saved', (
+    tester,
+  ) async {
+    final store = _MemoryStore();
+    final monitor = IssueMonitor(
+      watches: [const IssueWatch(defaultRepository)],
+      openIssues: (_) async => IssueSnapshot([
+        _issue(42, 'Todo', assignees: ['AliceChen'], status: 'Todo'),
+        _issue(43, 'Review', assignees: ['BobHuang'], status: 'In review'),
+        _issue(44, 'None', assignees: ['CarolLin']),
+        _issue(45, 'Doing', assignees: ['DanWu'], status: 'In progress'),
+      ]),
+    );
+    await tester.pumpWidget(
+      PolarisApp(
+        monitor: monitor,
+        github: _GitHubFixture(),
+        store: store,
+        hiddenStatuses: null,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('AliceChen'), findsOneWidget);
+    expect(find.text('DanWu'), findsOneWidget);
+    expect(find.text('BobHuang'), findsNothing);
+    expect(find.text('CarolLin'), findsNothing);
+
+    // Setting → Status: turning Review on keeps the others as they were.
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Status'), findsOneWidget);
+    // Every project status is listed, even with no issues.
+    for (final status in projectStatuses) {
+      expect(find.byKey(ValueKey('setting-status-$status')), findsOneWidget);
+    }
+    expect(find.text('In review  1'), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('setting-status-In review')),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Switch || widget is CupertinoSwitch,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(store.hiddenStatuses, {'Draft', 'Backlog', ''});
+
+    // Presets: QA shows In review and Backlog only; RD brings back the default.
+    await tester.tap(find.byKey(const ValueKey('status-preset-QA')));
+    await tester.pumpAndSettle();
+    expect(store.hiddenStatuses, {'Draft', 'Todo', 'In progress', ''});
+    await tester.tap(find.byKey(const ValueKey('status-preset-RD')));
+    await tester.pumpAndSettle();
+    expect(store.hiddenStatuses, {'Draft', 'Backlog', 'In review', ''});
+    await tester.tap(find.byKey(const ValueKey('status-preset-QA')));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('BobHuang'), findsOneWidget);
+    expect(find.text('AliceChen'), findsNothing);
+    expect(find.text('CarolLin'), findsNothing);
+  });
+
+  testWidgets('top bar shows the signed-in account and its issues', (
+    tester,
+  ) async {
+    final monitor = IssueMonitor(
+      watches: const [IssueWatch.tagged('example/first')],
+      openIssues: (_) async => IssueSnapshot([
+        _issue(1, 'Mine', assignees: ['Example-User'], status: 'Todo'),
+        _issue(2, 'Shared', assignees: ['other', 'example-user']),
+        _issue(3, 'Not mine', assignees: ['other']),
+      ]),
+    );
+    final github = _GitHubFixture();
+    await tester.pumpWidget(
+      PolarisApp(monitor: monitor, github: github, store: _MemoryStore()),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('account-chip')),
+        matching: find.text('example-user'),
+      ),
+      findsOneWidget,
+    );
+    // Assigned to me, case-insensitive, like a tag count.
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('account-count')),
+        matching: find.text('2'),
+      ),
+      findsOneWidget,
+    );
+
+    // Tapping opens the same issues on GitHub.
+    await tester.tap(find.byKey(const ValueKey('account-chip')));
+    await tester.pumpAndSettle();
+    expect(github.openedUrls.single.path, '/example/first/issues');
+    expect(
+      github.openedUrls.single.queryParameters['q'],
+      'is:issue is:open assignee:example-user',
+    );
+
+    // The avatar opens the profile instead.
+    await tester.tap(find.byKey(const ValueKey('account-avatar-button')));
+    await tester.pumpAndSettle();
+    expect(
+      github.openedUrls.last.toString(),
+      'https://github.com/example-user',
+    );
   });
 
   testWidgets(
@@ -914,7 +1015,8 @@ void main() {
   testWidgets('Settings: refresh time, card height and chart counts', (
     tester,
   ) async {
-    await tester.binding.setSurfaceSize(const Size(420, 900));
+    // Tall enough for every section below the status list.
+    await tester.binding.setSurfaceSize(const Size(420, 1400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final store = _MemoryStore();
     final monitor = IssueMonitor(
@@ -1043,7 +1145,7 @@ void main() {
     await tester.pumpAndSettle();
 
     for (final control in [
-      find.byKey(const ValueKey('status-filter')),
+      find.byKey(const ValueKey('account-chip')),
       find.byType(RefreshControl),
     ]) {
       expect(
@@ -1152,6 +1254,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Signed out · run gh auth login'), findsOneWidget);
+    // The toolbar account pill asks to sign in and opens the same help.
+    final chip = find.byKey(const ValueKey('account-chip'));
+    expect(find.descendant(of: chip, matching: find.text('Sign in')), findsOne);
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in to GitHub CLI'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('refresh-warning')));
     await tester.pumpAndSettle();
     expect(find.text('Sign in to GitHub CLI'), findsOneWidget);
@@ -1176,6 +1286,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Signed out · run gh auth login'), findsNothing);
     expect(monitor.resultFor(const IssueWatch('example/first')).count, 1);
+    expect(
+      find.descendant(of: chip, matching: find.text('example-user')),
+      findsOne,
+    );
   });
 
   testWidgets('card menu Layout: Sirius heights and Full Page', (tester) async {

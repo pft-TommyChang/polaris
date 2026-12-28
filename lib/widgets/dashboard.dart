@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +8,7 @@ import '../github_issues.dart';
 import '../issue_monitor.dart';
 import '../view_settings.dart';
 import '../watch_store.dart';
+import 'account_chip.dart';
 import 'context_menu.dart';
 import 'github_help.dart';
 import 'github_link.dart';
@@ -33,7 +35,9 @@ class Dashboard extends StatefulWidget {
   final IssueMonitor monitor;
   final GitHubIssues github;
   final WatchStore store;
-  final Set<String> hiddenStatuses;
+
+  /// Saved hidden statuses; null = never chosen (show Todo only).
+  final Set<String>? hiddenStatuses;
   final ValueNotifier<ViewSettings> settings;
 
   /// Right-click menus; replaced by a fake in tests.
@@ -47,7 +51,18 @@ class Dashboard extends StatefulWidget {
 }
 
 class _DashboardState extends State<Dashboard> {
-  late final _hiddenStatuses = {...widget.hiddenStatuses};
+  // Best effort: a failed write only loses the filter for the next launch.
+  late final _statusFilter = StatusFilter(
+    widget.hiddenStatuses == null ? null : {...widget.hiddenStatuses!},
+    onChanged: (hidden) => widget.store.saveHiddenStatuses(hidden).ignore(),
+  );
+
+  /// The gh account shown in the toolbar.
+  late Future<GitHubUser> _account = _loadAccount();
+
+  /// Errors show in the toolbar pill; never reported as unhandled even if
+  /// a newer check replaces this one before it's shown.
+  Future<GitHubUser> _loadAccount() => loadAccount(widget.github)..ignore();
   final _collapsed = <String>{};
   final _pager = GlobalKey<_CardPagerState>();
 
@@ -66,6 +81,7 @@ class _DashboardState extends State<Dashboard> {
   void dispose() {
     widget.monitor.removeListener(_watchSignIn);
     _signInCheck?.cancel();
+    _statusFilter.dispose();
     super.dispose();
   }
 
@@ -74,14 +90,21 @@ class _DashboardState extends State<Dashboard> {
       (repo) => repo.failure?.needsSignIn ?? false,
     );
     if (!waiting) {
+      // Signed in again some other way (e.g. Refresh): show the account.
+      if (_signInCheck != null) _account = _loadAccount();
       _signInCheck?.cancel();
       _signInCheck = null;
       return;
     }
-    _signInCheck ??= Timer.periodic(widget.signInCheckInterval, (_) async {
+    if (_signInCheck != null) return;
+    // Just signed out (or gh went missing): the toolbar says so.
+    _account = _loadAccount();
+    _signInCheck = Timer.periodic(widget.signInCheckInterval, (_) async {
       if (widget.monitor.refreshing) return;
       try {
-        await widget.github.currentUser();
+        final account = _loadAccount();
+        await account;
+        _account = account;
       } on Exception {
         return; // still signed out
       }
@@ -95,8 +118,14 @@ class _DashboardState extends State<Dashboard> {
     context,
     failure: failure,
     github: widget.github,
-    onCheckAgain: widget.monitor.refresh,
+    onCheckAgain: _checkAgain,
   );
+
+  /// After following the sign-in help: recheck the account and reload.
+  void _checkAgain() {
+    setState(() => _account = _loadAccount());
+    widget.monitor.refresh();
+  }
 
   /// Tags shown per repo on the all-issues page: the union of the repo's
   /// watches, or every issue when any of them watches All tags.
@@ -115,6 +144,60 @@ class _DashboardState extends State<Dashboard> {
 
   // Cards are addressed by position: the same repo + tags may be watched
   // more than once, so a watch's value alone does not identify its card.
+
+  /// Open issues assigned to [login] that the cards can show: within each
+  /// repo's watched tags and not of a hidden status. Null until any repo
+  /// has loaded.
+  int? _assignedCount(String login, Set<String> hiddenStatuses) {
+    final me = login.toLowerCase();
+    final filters = _labelFilters;
+    int? total;
+    for (final repo in widget.monitor.repositories) {
+      final snapshot = repo.snapshot;
+      if (snapshot == null) continue;
+      final labels = filters[repo.watch.repoKey];
+      final issues = labels == null
+          ? snapshot.issues
+          : snapshot.withLabels(labels).issues;
+      total =
+          (total ?? 0) +
+          issues
+              .where(
+                (issue) =>
+                    !hiddenStatuses.contains(issue.status ?? '') &&
+                    issue.assignees.any((name) => name.toLowerCase() == me),
+              )
+              .length;
+    }
+    return total;
+  }
+
+  /// GitHub search for the issues [_assignedCount] counts. GitHub can't
+  /// scope tags per repo, so tags apply only when one repo is watched.
+  Uri _assignedUrl(String login, Set<String> hiddenStatuses) {
+    final repos = {
+      for (final watch in widget.monitor.watches) watch.repoKey: watch,
+    }.values.map((watch) => watch.repository).toList();
+    final labels = repos.length == 1 ? _labelFilters.values.firstOrNull : null;
+    final query = [
+      'is:issue',
+      'is:open',
+      'assignee:$login',
+      if (labels != null && labels.isNotEmpty)
+        labels.contains('')
+            ? null
+            : 'label:${labels.map(jsonEncode).join(',')}',
+      for (final hidden in hiddenStatuses)
+        hidden.isEmpty ? 'has:status' : '-status:${jsonEncode(hidden)}',
+      if (repos.length > 1)
+        for (final repo in repos) 'repo:$repo',
+    ].nonNulls.join(' ');
+    return Uri.https(
+      'github.com',
+      repos.length == 1 ? '/${repos.single}/issues' : '/issues',
+      {'q': query},
+    );
+  }
 
   /// Adds a card on the repo of card [index] for [labels], right below it.
   Future<String?> _addWatch(int index, Set<String>? labels) async {
@@ -253,14 +336,6 @@ class _DashboardState extends State<Dashboard> {
     );
   }
 
-  void _toggleStatus(String status) {
-    setState(() {
-      if (!_hiddenStatuses.remove(status)) _hiddenStatuses.add(status);
-    });
-    // Best effort: a failed write only loses the filter for the next launch.
-    widget.store.saveHiddenStatuses({..._hiddenStatuses}).ignore();
-  }
-
   Future<void> _moveRepository(int oldIndex, int newIndex) async {
     final watches = widget.monitor.moveWatch(oldIndex, newIndex);
     try {
@@ -273,7 +348,11 @@ class _DashboardState extends State<Dashboard> {
   void _openSettings() {
     Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) => SettingsPage(settings: widget.settings),
+        builder: (_) => SettingsPage(
+          settings: widget.settings,
+          monitor: widget.monitor,
+          statusFilter: _statusFilter,
+        ),
       ),
     );
   }
@@ -319,7 +398,11 @@ class _DashboardState extends State<Dashboard> {
       child: Focus(
         autofocus: true,
         child: ListenableBuilder(
-          listenable: Listenable.merge([monitor, widget.settings]),
+          listenable: Listenable.merge([
+            monitor,
+            widget.settings,
+            _statusFilter,
+          ]),
           builder: (context, _) {
             final repositories = monitor.repositories;
             final repoList = repositories.toList();
@@ -335,7 +418,7 @@ class _DashboardState extends State<Dashboard> {
               cardKeys.add('${watch.cardKey}~$repeat');
             }
             final statuses = monitor.statuses;
-            final hiddenStatuses = _hiddenStatuses.intersection(statuses);
+            final hiddenStatuses = _statusFilter.hiddenAmong(statuses);
             final total = monitor.countFor();
             final failures = repositories
                 .where((repo) => repo.error != null)
@@ -381,11 +464,22 @@ class _DashboardState extends State<Dashboard> {
                           Flexible(
                             child: Align(
                               alignment: Alignment.centerLeft,
-                              child: StatusFilterMenu(
-                                statuses: statuses,
-                                hidden: hiddenStatuses,
-                                countFor: monitor.countFor,
-                                onToggle: _toggleStatus,
+                              child: AccountChip(
+                                github: widget.github,
+                                account: _account,
+                                onCheckAgain: _checkAgain,
+                                countFor: (login) =>
+                                    _assignedCount(login, hiddenStatuses),
+                                onOpenProfile: (login) => openGitHubLink(
+                                  context,
+                                  widget.github,
+                                  Uri.https('github.com', '/$login'),
+                                ),
+                                onOpen: (login) => openGitHubLink(
+                                  context,
+                                  widget.github,
+                                  _assignedUrl(login, hiddenStatuses),
+                                ),
                               ),
                             ),
                           ),

@@ -50,6 +50,9 @@ List<TagOption> tagOptionsFor(List<GitHubIssue> issues) {
   }
   final names = counts.keys.where((label) => label.isNotEmpty).toList()
     ..sort((a, b) {
+      // Feature tags first, then basic ones (bug, S1, ios…).
+      final byKind = (isBasicTag(a) ? 1 : 0).compareTo(isBasicTag(b) ? 1 : 0);
+      if (byKind != 0) return byKind;
       final byCount = counts[b]!.compareTo(counts[a]!);
       return byCount == 0
           ? a.toLowerCase().compareTo(b.toLowerCase())
@@ -231,13 +234,34 @@ class _LabelFilterPageState extends State<LabelFilterPage> {
               (final options?, _) => ListTileTheme(
                 // Checkbox close to its tag.
                 horizontalTitleGap: 4,
-                child: ListView.builder(
-                  itemCount: options.length,
-                  itemBuilder: (context, index) => _tile(
-                    options[index],
-                    selected?.contains(options[index].name) ?? true,
-                    scheme,
-                  ),
+                child: ListView(
+                  children: [
+                    // Features first, then the basic bug tags.
+                    for (final (title, basic) in [
+                      ('Features', false),
+                      ('Basic', true),
+                    ])
+                      if (options.where(
+                            (option) => isBasicTag(option.name) == basic,
+                          )
+                          case final group when group.isNotEmpty) ...[
+                        // A short rule between the two groups.
+                        if (basic && options.any((o) => !isBasicTag(o.name)))
+                          const Divider(
+                            key: ValueKey('tag-section-divider'),
+                            height: 12,
+                            indent: 16,
+                            endIndent: 16,
+                          ),
+                        _SectionHeader(title: title),
+                        for (final option in group)
+                          _tile(
+                            option,
+                            selected?.contains(option.name) ?? true,
+                            scheme,
+                          ),
+                      ],
+                  ],
                 ),
               ),
             },
@@ -351,6 +375,30 @@ class _CardButton extends StatelessWidget {
     return added
         ? FilledButton.tonal(style: style, onPressed: onPressed, child: child)
         : OutlinedButton(style: style, onPressed: onPressed, child: child);
+  }
+}
+
+/// "FEATURES" / "BASIC" above each group of tags.
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({required this.title});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      key: ValueKey('tag-section-$title'),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+      child: Text(
+        title.toUpperCase(),
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.8,
+        ),
+      ),
+    );
   }
 }
 

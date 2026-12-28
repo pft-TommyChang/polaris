@@ -61,6 +61,18 @@ void main() {
         .value;
     expect(find.text('repo'), findsOneWidget);
     expect(find.textContaining('Showing'), findsNothing);
+    // Feature tags come first, then the basic ones (bug…) and No labels.
+    double top(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+    expect(top('tag-section-Features'), lessThan(top('label-toggle-$long')));
+    expect(top('label-toggle-$long'), lessThan(top('tag-section-divider')));
+    expect(top('tag-section-divider'), lessThan(top('tag-section-Basic')));
+    expect(top('tag-section-Basic'), lessThan(top('label-toggle-bug')));
+    expect(top('label-toggle-bug'), lessThan(top('label-toggle-')));
+    expect(tagOptionsFor(issues).map((option) => option.name), [
+      long,
+      'bug',
+      '',
+    ]);
     expect(allState(), isTrue);
     final count = tester.getRect(
       find.descendant(

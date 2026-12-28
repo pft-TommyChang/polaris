@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../github_issues.dart';
 import '../issue_monitor.dart';
 import '../watch_store.dart';
+import 'account_chip.dart';
 import 'github_help.dart';
 import 'watch_editor.dart';
 import 'toast.dart';
@@ -29,9 +30,7 @@ class _WatchesPageState extends State<WatchesPage> {
 
   /// Rechecks the account, remembering it so the next visit to this page
   /// shows it right away instead of a loading row.
-  Future<GitHubUser> _loadUser() => widget.github.currentUser().then(
-    (user) => _accountCache[widget.github] = user,
-  );
+  Future<GitHubUser> _loadUser() => loadAccount(widget.github);
   bool _saving = false;
 
   List<IssueWatch> get _watches => widget.monitor.watches.toList();
@@ -102,7 +101,7 @@ class _WatchesPageState extends State<WatchesPage> {
                 FutureBuilder<GitHubUser>(
                   future: _user,
                   // Last known account while the recheck runs.
-                  initialData: _accountCache[widget.github],
+                  initialData: accountCache[widget.github],
                   builder: (context, snapshot) => ListTile(
                     key: const ValueKey('account-row'),
                     // Signed out or gh missing: tap for step-by-step help.
@@ -115,7 +114,7 @@ class _WatchesPageState extends State<WatchesPage> {
                       ),
                       _ => null,
                     },
-                    leading: _Avatar(
+                    leading: AccountAvatar(
                       url: snapshot.data?.avatarUrl,
                       loading:
                           snapshot.connectionState == ConnectionState.waiting &&
@@ -195,53 +194,6 @@ class _WatchesPageState extends State<WatchesPage> {
       null => 'Using local gh sign-in',
       _ => 'Unable to verify GitHub sign-in.',
     };
-  }
-}
-
-/// Last account loaded per GitHub client, for the next visit to the page.
-final _accountCache = Expando<GitHubUser>('account');
-
-/// The gh account's avatar in a fixed 32 px slot, so the row doesn't shift
-/// when it loads: a gray placeholder circle while loading, the plain
-/// account icon if there is no avatar or it fails.
-class _Avatar extends StatelessWidget {
-  const _Avatar({required this.url, required this.loading});
-
-  static const size = 32.0;
-
-  final String? url;
-  final bool loading;
-
-  @override
-  Widget build(BuildContext context) {
-    final placeholder = DecoratedBox(
-      key: const ValueKey('account-avatar-placeholder'),
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: Theme.of(context).colorScheme.surfaceContainerHighest,
-      ),
-    );
-    const fallback = Icon(Icons.account_circle_outlined, size: size);
-    final url = this.url;
-    return SizedBox.square(
-      dimension: size,
-      child: loading
-          ? placeholder
-          : url == null
-          ? fallback
-          : ClipOval(
-              child: Image.network(
-                url,
-                key: const ValueKey('account-avatar'),
-                width: size,
-                height: size,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => fallback,
-                loadingBuilder: (_, child, progress) =>
-                    progress == null ? child : placeholder,
-              ),
-            ),
-    );
   }
 }
 

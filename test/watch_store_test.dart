@@ -11,7 +11,7 @@ void main() {
     addTearDown(() => directory.delete(recursive: true));
     final file = File('${directory.path}/watches.json');
 
-    expect(await WatchStore(file).loadHiddenStatuses(), isEmpty);
+    expect(await WatchStore(file).loadHiddenStatuses(), isNull);
     await WatchStore(file).saveHiddenStatuses({'In review', ''});
     expect(await WatchStore(file).loadHiddenStatuses(), {'In review', ''});
     expect(await WatchStore(file).load(), isEmpty);

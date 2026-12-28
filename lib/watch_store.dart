@@ -58,13 +58,14 @@ class WatchStore {
     }
   }
 
-  /// Statuses the user hid in the toolbar filter; empty if never saved.
-  Future<Set<String>> loadHiddenStatuses() async {
+  /// Statuses the user hid (Setting → Status); null if never saved, so the
+  /// default (Todo only) applies.
+  Future<Set<String>?> loadHiddenStatuses() async {
     try {
       final statuses = (await _readView())['hiddenStatuses'] as List?;
-      return {for (final status in statuses ?? const []) '$status'};
+      return statuses == null ? null : {for (final s in statuses) '$s'};
     } on Object {
-      return {};
+      return null;
     }
   }
 
