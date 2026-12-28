@@ -135,11 +135,12 @@ class IssueCard extends StatelessWidget {
       ),
       child: Ink(
         decoration: BoxDecoration(
-          gradient: dark && !collapsed
-              ? const RadialGradient(
-                  center: Alignment(0, -0.2),
-                  radius: 1.15,
-                  colors: [Color(0xff363a42), Color(0xff17191d)],
+          // Dark wood planks behind the chart (dark mode only: the photo is
+          // too dark for light mode's text).
+          image: dark && !collapsed
+              ? const DecorationImage(
+                  image: AssetImage('assets/images/card_background.jpg'),
+                  fit: BoxFit.cover,
                 )
               : null,
         ),
