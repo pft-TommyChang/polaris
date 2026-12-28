@@ -490,6 +490,7 @@ class _DashboardState extends State<Dashboard> {
                             lastRefresh: monitor.lastCompleteRefresh,
                             refreshing: monitor.refreshing,
                             onRefresh: monitor.refresh,
+                            showCountdown: widget.settings.value.showCountdown,
                           ),
                         ],
                       ),

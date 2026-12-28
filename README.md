@@ -72,6 +72,7 @@ Polaris 只透過本機的 `gh` 做唯讀查詢，不會修改任何 Issue，也
 | Theme | 外觀：System（跟隨 macOS）、Light 或 Dark |
 | Status | 要顯示哪些狀態的 Issue。可直接按 **RD**（Todo、In progress）或 **QA**（In review、Backlog）套用預設組合 |
 | Refresh Time | 自動更新間隔：5 / 10 / 30 / 60 分鐘，或關閉。預設 10 分鐘 |
+| Countdown | 在右上角顯示距離下次更新的倒數。預設關閉，關閉時只顯示更新按鈕和進度圈 |
 | Card Height | 卡片高度 |
 | Full Page | 一頁只顯示一張卡片，用 ← / → 或觸控板滑動切換，適合掛在大螢幕上 |
 | Count | 在長條圖上顯示數字 |

@@ -192,6 +192,14 @@ class _SettingsPageState extends State<SettingsPage> {
             trailing: Text(ViewSettings.refreshLabel(value.refreshMinutes)),
             onPressed: (context) => _chooseRefresh(context, value),
           ),
+          SettingsTile.switchTile(
+            key: const ValueKey('setting-countdown'),
+            leading: const Icon(Icons.timer_outlined),
+            title: const Text('Countdown'),
+            description: const Text('Time to the next refresh in the toolbar'),
+            initialValue: value.showCountdown,
+            onToggle: (show) => _update(value.copyWith(showCountdown: show)),
+          ),
         ],
       ),
       SettingsSection(

@@ -18,39 +18,71 @@ import 'package:polaris/widgets/status_style.dart';
 const defaultRepository = 'example/ExampleApp';
 
 void main() {
-  testWidgets('shows the last update time beside the auto-refresh ring', (
+  testWidgets('counts down to the next auto-refresh beside the ring', (
     tester,
   ) async {
-    final due = DateTime.now().add(const Duration(minutes: 5));
-    final updated = due.subtract(const Duration(minutes: 13));
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: RefreshControl(
-            nextAutoRefresh: due,
-            interval: const Duration(minutes: 10),
-            lastRefresh: updated,
-            refreshing: false,
-            onRefresh: () {},
-          ),
+    final updated = DateTime.now().subtract(const Duration(minutes: 13));
+    Widget control({
+      Duration? interval,
+      DateTime? due,
+      bool showCountdown = true,
+    }) => MaterialApp(
+      home: Scaffold(
+        body: RefreshControl(
+          nextAutoRefresh: due,
+          interval: interval,
+          lastRefresh: updated,
+          refreshing: false,
+          onRefresh: () {},
+          showCountdown: showCountdown,
         ),
       ),
     );
-
+    const tenMinutes = Duration(minutes: 10);
     final ring = find.byType(CircularProgressIndicator);
-    expect(tester.getSize(ring), const Size.square(26));
-    expect(
-      tester.widget<CircularProgressIndicator>(ring).value,
-      closeTo(0.5, 0.01),
+    final label = find.byKey(const ValueKey('refresh-label'));
+    double ringValue() => tester.widget<CircularProgressIndicator>(ring).value!;
+
+    // 9:59 of 10 minutes left: just a sliver of the ring.
+    await tester.pumpWidget(
+      control(
+        interval: tenMinutes,
+        due: DateTime.now().add(const Duration(minutes: 9, seconds: 59)),
+      ),
     );
+    expect(ringValue(), lessThan(0.01));
+
+    // Countdown off (the default): ring and button, no label.
+    await tester.pumpWidget(
+      control(
+        interval: tenMinutes,
+        due: DateTime.now().add(const Duration(minutes: 4)),
+        showCountdown: false,
+      ),
+    );
+    expect(label, findsNothing);
+    expect(ringValue(), closeTo(0.6, 0.01));
+    expect(find.byIcon(Icons.refresh), findsOneWidget);
+
+    final due = DateTime.now().add(const Duration(minutes: 5, seconds: 2));
+    await tester.pumpWidget(control(interval: tenMinutes, due: due));
+    expect(tester.getSize(ring), const Size.square(26));
+    // Half the interval gone: the ring is half full.
+    expect(ringValue(), closeTo(0.5, 0.01));
+    expect(tester.widget<Text>(label).data, matches(RegExp(r'^5:0[12]$')));
+    final labelRect = tester.getRect(label);
+    final ringRect = tester.getRect(ring);
+    expect(labelRect.right, lessThan(ringRect.left));
+    expect(labelRect.center.dy, closeTo(ringRect.center.dy, 0.01));
+
+    // Auto-refresh off: no countdown, the last update time instead.
+    await tester.pumpWidget(control());
     final time = MaterialLocalizations.of(tester.element(ring)).formatTimeOfDay(
       TimeOfDay.fromDateTime(updated),
       alwaysUse24HourFormat: true,
     );
-    final nextTime = tester.getRect(find.text(time));
-    final ringRect = tester.getRect(ring);
-    expect(nextTime.right, lessThan(ringRect.left));
-    expect(nextTime.center.dy, closeTo(ringRect.center.dy, 0.01));
+    expect(tester.widget<Text>(label).data, time);
+    expect(tester.widget<CircularProgressIndicator>(ring).value, 0);
   });
 
   testWidgets(

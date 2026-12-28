@@ -72,6 +72,7 @@ void main() {
       cardHeight: 300,
       showCounts: true,
       themeMode: ThemeMode.dark,
+      showCountdown: true,
     );
     await WatchStore(file).saveViewSettings(chosen);
 

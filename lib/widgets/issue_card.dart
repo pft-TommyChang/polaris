@@ -602,10 +602,16 @@ class _MemberBarState extends State<_MemberBar> {
                           ),
                         ),
                       ),
+                    // Sirius' chart guide: gray, rounded ends.
                     Container(
                       width: constraints.maxWidth * 0.9,
                       height: 1.5,
-                      color: dark ? Colors.white38 : const Color(0xffa7b6c9),
+                      decoration: BoxDecoration(
+                        color: dark
+                            ? Colors.grey.shade700
+                            : const Color(0x8A5F6E82),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
                     ),
                   ],
                 ),

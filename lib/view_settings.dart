@@ -8,6 +8,7 @@ class ViewSettings {
     this.showCounts = false,
     this.fullPage = false,
     this.themeMode = ThemeMode.system,
+    this.showCountdown = false,
   });
 
   factory ViewSettings.fromJson(Map<String, dynamic> json) => ViewSettings(
@@ -22,6 +23,7 @@ class ViewSettings {
     showCounts: json['showCounts'] == true,
     fullPage: json['fullPage'] == true,
     themeMode: ThemeMode.values.asNameMap()[json['theme']] ?? ThemeMode.system,
+    showCountdown: json['showCountdown'] == true,
   );
 
   /// Auto-refresh choices in minutes; 0 turns auto-refresh off.
@@ -53,6 +55,9 @@ class ViewSettings {
   /// Light, dark, or following macOS (Settings → Appearance).
   final ThemeMode themeMode;
 
+  /// Time to the next auto-refresh beside the toolbar's refresh ring.
+  final bool showCountdown;
+
   static String themeLabel(ThemeMode mode) => switch (mode) {
     ThemeMode.system => 'System',
     ThemeMode.light => 'Light',
@@ -72,12 +77,14 @@ class ViewSettings {
     bool? showCounts,
     bool? fullPage,
     ThemeMode? themeMode,
+    bool? showCountdown,
   }) => ViewSettings(
     refreshMinutes: refreshMinutes ?? this.refreshMinutes,
     cardHeight: cardHeight ?? this.cardHeight,
     showCounts: showCounts ?? this.showCounts,
     fullPage: fullPage ?? this.fullPage,
     themeMode: themeMode ?? this.themeMode,
+    showCountdown: showCountdown ?? this.showCountdown,
   );
 
   Map<String, Object> toJson() => {
@@ -86,6 +93,7 @@ class ViewSettings {
     'showCounts': showCounts,
     'fullPage': fullPage,
     'theme': themeMode.name,
+    'showCountdown': showCountdown,
   };
 
   @override
@@ -95,9 +103,16 @@ class ViewSettings {
       other.cardHeight == cardHeight &&
       other.showCounts == showCounts &&
       other.fullPage == fullPage &&
-      other.themeMode == themeMode;
+      other.themeMode == themeMode &&
+      other.showCountdown == showCountdown;
 
   @override
-  int get hashCode =>
-      Object.hash(refreshMinutes, cardHeight, showCounts, fullPage, themeMode);
+  int get hashCode => Object.hash(
+    refreshMinutes,
+    cardHeight,
+    showCounts,
+    fullPage,
+    themeMode,
+    showCountdown,
+  );
 }
