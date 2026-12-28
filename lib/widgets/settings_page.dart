@@ -61,6 +61,30 @@ class _SettingsPageState extends State<SettingsPage> {
     if (minutes != null) _update(value.copyWith(refreshMinutes: minutes));
   }
 
+  Future<void> _chooseTheme(BuildContext context, ViewSettings value) async {
+    final mode = await showCupertinoModalPopup<ThemeMode>(
+      context: context,
+      builder: (context) => CupertinoActionSheet(
+        title: const Text('Theme'),
+        message: const Text('System follows the macOS appearance'),
+        actions: [
+          for (final choice in ThemeMode.values)
+            CupertinoActionSheetAction(
+              key: ValueKey('theme-${choice.name}'),
+              isDefaultAction: choice == value.themeMode,
+              onPressed: () => Navigator.pop(context, choice),
+              child: Text(ViewSettings.themeLabel(choice)),
+            ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+      ),
+    );
+    if (mode != null) _update(value.copyWith(themeMode: mode));
+  }
+
   /// Which statuses the cards show (was the toolbar filter).
   SettingsSection _statusSection(IssueMonitor monitor, StatusFilter filter) {
     // Every project status, in GitHub's order, then any others found.
@@ -138,7 +162,21 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Widget _sections(BuildContext context, ViewSettings value) => SettingsList(
     platform: DevicePlatform.macOS,
+    // The app's theme, which may differ from macOS' (Appearance).
+    brightness: Theme.of(context).brightness,
     sections: [
+      SettingsSection(
+        title: const Text('Appearance'),
+        tiles: [
+          SettingsTile(
+            key: const ValueKey('setting-theme'),
+            leading: const Icon(Icons.contrast),
+            title: const Text('Theme'),
+            trailing: Text(ViewSettings.themeLabel(value.themeMode)),
+            onPressed: (context) => _chooseTheme(context, value),
+          ),
+        ],
+      ),
       if ((widget.monitor, widget.statusFilter) case (
         final monitor?,
         final filter?,

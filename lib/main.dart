@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'github_issues.dart';
 import 'issue_monitor.dart';
+import 'native_window.dart';
 import 'view_settings.dart';
 import 'watch_store.dart';
 import 'widgets/context_menu.dart';
@@ -71,6 +72,7 @@ class _PolarisAppState extends State<PolarisApp> {
   void initState() {
     super.initState();
     _settings.addListener(_applySettings);
+    setNativeAppearance(widget.settings.themeMode).ignore();
     widget.monitor.start();
   }
 
@@ -78,6 +80,7 @@ class _PolarisAppState extends State<PolarisApp> {
   void _applySettings() {
     final settings = _settings.value;
     widget.monitor.interval = settings.refreshInterval;
+    setNativeAppearance(settings.themeMode).ignore();
     // Best effort: a failed write only loses the change for the next launch.
     widget.store.saveViewSettings(settings).ignore();
   }
@@ -105,12 +108,17 @@ class _PolarisAppState extends State<PolarisApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Polaris',
-      debugShowCheckedModeBanner: false,
-      theme: _theme(Brightness.light),
-      darkTheme: _theme(Brightness.dark),
-      home: Dashboard(
+    return ValueListenableBuilder(
+      valueListenable: _settings,
+      builder: (context, settings, home) => MaterialApp(
+        title: 'Polaris',
+        debugShowCheckedModeBanner: false,
+        theme: _theme(Brightness.light),
+        darkTheme: _theme(Brightness.dark),
+        themeMode: settings.themeMode,
+        home: home,
+      ),
+      child: Dashboard(
         monitor: widget.monitor,
         github: widget.github,
         store: widget.store,

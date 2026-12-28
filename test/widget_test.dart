@@ -1058,6 +1058,22 @@ void main() {
     expect(monitor.nextAutoRefresh, isNull);
     expect(find.text('Disable'), findsOneWidget);
 
+    // Appearance: System by default; Dark switches the whole app.
+    expect(find.text('System'), findsOneWidget);
+    await tap(find.byKey(const ValueKey('setting-theme')));
+    await tap(find.byKey(const ValueKey('theme-dark')));
+    expect(store.viewSettings?.themeMode, ThemeMode.dark);
+    expect(
+      Theme.of(tester.element(find.text('Setting'))).brightness,
+      Brightness.dark,
+    );
+    await tap(find.byKey(const ValueKey('setting-theme')));
+    await tap(find.byKey(const ValueKey('theme-light')));
+    expect(
+      Theme.of(tester.element(find.text('Setting'))).brightness,
+      Brightness.light,
+    );
+
     await tap(
       find.descendant(
         of: find.byKey(const ValueKey('setting-count')),

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:polaris/github_issues.dart';
 import 'package:polaris/view_settings.dart';
@@ -70,6 +71,7 @@ void main() {
       refreshMinutes: 0,
       cardHeight: 300,
       showCounts: true,
+      themeMode: ThemeMode.dark,
     );
     await WatchStore(file).saveViewSettings(chosen);
 

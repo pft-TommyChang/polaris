@@ -10,6 +10,26 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
 
+    // Settings → Theme also restyles the native title bar, like Sirius.
+    // "system" clears the override so the window follows macOS again.
+    FlutterMethodChannel(
+      name: "polaris/window",
+      binaryMessenger: flutterViewController.engine.binaryMessenger
+    ).setMethodCallHandler { call, result in
+      guard call.method == "setAppearance" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      let appearance: NSAppearance?
+      switch call.arguments as? String {
+      case "light": appearance = NSAppearance(named: .aqua)
+      case "dark": appearance = NSAppearance(named: .darkAqua)
+      default: appearance = nil
+      }
+      NSApp.appearance = appearance
+      result(nil)
+    }
+
     super.awakeFromNib()
 
     // FlutterAppDelegate renames the window to the bundle name while the app

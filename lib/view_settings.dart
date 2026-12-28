@@ -1,3 +1,5 @@
+import 'package:flutter/material.dart' show ThemeMode;
+
 /// Display preferences from the Settings page, saved in `view.json`.
 class ViewSettings {
   const ViewSettings({
@@ -5,6 +7,7 @@ class ViewSettings {
     this.cardHeight = defaultCardHeight,
     this.showCounts = false,
     this.fullPage = false,
+    this.themeMode = ThemeMode.system,
   });
 
   factory ViewSettings.fromJson(Map<String, dynamic> json) => ViewSettings(
@@ -18,6 +21,7 @@ class ViewSettings {
     },
     showCounts: json['showCounts'] == true,
     fullPage: json['fullPage'] == true,
+    themeMode: ThemeMode.values.asNameMap()[json['theme']] ?? ThemeMode.system,
   );
 
   /// Auto-refresh choices in minutes; 0 turns auto-refresh off.
@@ -46,6 +50,15 @@ class ViewSettings {
   /// One card per page, filling the window (Sirius' Full Page).
   final bool fullPage;
 
+  /// Light, dark, or following macOS (Settings → Appearance).
+  final ThemeMode themeMode;
+
+  static String themeLabel(ThemeMode mode) => switch (mode) {
+    ThemeMode.system => 'System',
+    ThemeMode.light => 'Light',
+    ThemeMode.dark => 'Dark',
+  };
+
   /// `null` when auto-refresh is off.
   Duration? get refreshInterval =>
       refreshMinutes == 0 ? null : Duration(minutes: refreshMinutes);
@@ -58,11 +71,13 @@ class ViewSettings {
     double? cardHeight,
     bool? showCounts,
     bool? fullPage,
+    ThemeMode? themeMode,
   }) => ViewSettings(
     refreshMinutes: refreshMinutes ?? this.refreshMinutes,
     cardHeight: cardHeight ?? this.cardHeight,
     showCounts: showCounts ?? this.showCounts,
     fullPage: fullPage ?? this.fullPage,
+    themeMode: themeMode ?? this.themeMode,
   );
 
   Map<String, Object> toJson() => {
@@ -70,6 +85,7 @@ class ViewSettings {
     'cardHeight': cardHeight,
     'showCounts': showCounts,
     'fullPage': fullPage,
+    'theme': themeMode.name,
   };
 
   @override
@@ -78,9 +94,10 @@ class ViewSettings {
       other.refreshMinutes == refreshMinutes &&
       other.cardHeight == cardHeight &&
       other.showCounts == showCounts &&
-      other.fullPage == fullPage;
+      other.fullPage == fullPage &&
+      other.themeMode == themeMode;
 
   @override
   int get hashCode =>
-      Object.hash(refreshMinutes, cardHeight, showCounts, fullPage);
+      Object.hash(refreshMinutes, cardHeight, showCounts, fullPage, themeMode);
 }
