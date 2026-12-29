@@ -19,15 +19,20 @@ extension StatusStyle on String {
     };
   }
 
-  /// Severity tag color, matching Sirius' S1 / BR / Review tag colors.
-  Color severityTagColor(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return switch (this) {
-      'S1' => dark ? Colors.red.shade900 : const Color(0xffc94c4c),
-      'S2' => dark ? Colors.blue.shade900 : const Color(0xff4e7fc5),
-      _ => dark ? Colors.green.shade900 : const Color(0xff4f8d57),
-    };
-  }
+  /// Severity tag color: the chart's own S1 / S2 / S3 colors, so the tags
+  /// and the bars match.
+  Color severityTagColor(BuildContext context) => severityColor(context);
+
+  /// Pill color (hex, no `#`) on the Open Issues Status row, after GitHub
+  /// Projects' usual status colors; gray for none or a custom status.
+  String get statusHex => switch (toLowerCase()) {
+    'backlog' => '1f6feb',
+    'todo' => '2da44e',
+    'in progress' => 'd4a72c',
+    'in review' => 'fb8f44',
+    'done' => '8250df',
+    _ => '8b949e',
+  };
 
   IconData get icon => switch (this) {
     'Todo' => Icons.check_box_outline_blank,

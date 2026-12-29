@@ -12,6 +12,9 @@ import 'wheel_scroll_row.dart';
 
 const _bannerHeight = 38.0;
 
+/// Bottom strip with the severity / status tags; Sirius' card footer height.
+const _footerHeight = 30.0;
+
 /// Strip under the header showing the watch's tags.
 const _tagRowHeight = 26.0;
 
@@ -84,7 +87,9 @@ class IssueCard extends StatelessWidget {
     final visibleIssues =
         repo.snapshot?.withoutStatuses(hiddenInRepo).issues ??
         const <GitHubIssue>[];
-    final newCount = visibleIssues
+    // Unassigned issues wait for someone to pick them up, so they count
+    // whatever the Status setting hides (e.g. Backlog under the RD preset).
+    final newCount = (repo.snapshot?.issues ?? const <GitHubIssue>[])
         .where((issue) => issue.assignees.isEmpty)
         .length;
     final severityCounts = <String, int>{};
@@ -108,7 +113,8 @@ class IssueCard extends StatelessWidget {
     }
 
     final dark = theme.brightness == Brightness.dark;
-    final chartHeight = cardHeight - 2 * _bannerHeight - _tagRowHeight;
+    final chartHeight =
+        cardHeight - _bannerHeight - _footerHeight - _tagRowHeight;
     final cardBackground = dark ? const Color(0xff212121) : Colors.white;
     final headerBackground = dark ? Colors.black54 : const Color(0xffdce7f3);
     final footerBackground = dark ? Colors.black54 : const Color(0xffedf2f8);
@@ -196,6 +202,15 @@ class IssueCard extends StatelessWidget {
                         ),
                       ),
                     ),
+                    // Unassigned count just left of the total, outside the
+                    // total's GitHub link so a near miss can't open GitHub.
+                    if (newCount > 0)
+                      _NewIssuesBadge(
+                        count: newCount,
+                        // On GitHub like the total: no:assignee, every
+                        // status (like the count), with the card's tags.
+                        onTap: () => openGitHub(IssueWatch(repository, '').url),
+                      ),
                     KeyedSubtree(
                       key: const ValueKey('card-count'),
                       child: InkWell(
@@ -203,13 +218,19 @@ class IssueCard extends StatelessWidget {
                           repo.watch.urlWithoutStatuses(hiddenInRepo),
                         ),
                         child: Padding(
-                          padding: const EdgeInsets.fromLTRB(8, 0, 18, 0),
+                          padding: EdgeInsets.fromLTRB(
+                            newCount > 0 ? 4 : 8,
+                            0,
+                            18,
+                            0,
+                          ),
                           child: SizedBox(
                             height: _bannerHeight,
                             child: Center(
                               child: Text(
-                                // After the top bar's status filter, like
-                                // the chart (and the GitHub link it opens).
+                                key: const ValueKey('card-total'),
+                                // After the top bar's status filter, like the
+                                // chart (and the GitHub link it opens).
                                 repo.snapshot == null
                                     ? '—'
                                     : '${visibleIssues.length}',
@@ -334,7 +355,7 @@ class IssueCard extends StatelessWidget {
             Ink(
               color: footerBackground,
               child: SizedBox(
-                height: _bannerHeight,
+                height: _footerHeight,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   child: Row(
@@ -348,18 +369,6 @@ class IssueCard extends StatelessWidget {
                             key: const ValueKey('footer-tags'),
                             child: Row(
                               children: [
-                                if (newCount > 0)
-                                  _Tag(
-                                    label: 'New: $newCount',
-                                    color: dark
-                                        ? Colors.pink.shade900
-                                        : const Color(0xffa22a6d),
-                                    tooltip: 'View unassigned issues',
-                                    onTap: () => onOpenGroup(
-                                      IssueWatch(repository, ''),
-                                      hiddenInRepo,
-                                    ),
-                                  ),
                                 for (final severity in severities)
                                   if (severityCounts[severity]
                                       case final count?)
@@ -395,7 +404,7 @@ class IssueCard extends StatelessWidget {
                         onPressed: onCollapse,
                         constraints: const BoxConstraints.tightFor(
                           width: 20,
-                          height: _bannerHeight,
+                          height: _footerHeight,
                         ),
                         padding: EdgeInsets.zero,
                         icon: Icon(
@@ -666,6 +675,62 @@ class _MemberBarState extends State<_MemberBar> {
   }
 }
 
+/// Unassigned ("new") issues: a red count bubble left of the header's
+/// issue count, like an app badge. Tapping opens them on GitHub.
+class _NewIssuesBadge extends StatelessWidget {
+  const _NewIssuesBadge({required this.count, required this.onTap});
+
+  final int count;
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Open unassigned issues on GitHub',
+      child: GestureDetector(
+        key: const ValueKey('new-issues'),
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          // The whole header height and some side room are the target, not
+          // just the small bubble.
+          child: SizedBox(
+            height: _bannerHeight,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 8, right: 2),
+              child: Center(
+                child: Container(
+                  constraints: const BoxConstraints(minWidth: 16),
+                  height: 16,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: const Color(0xffe5383b),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    '$count',
+                    semanticsLabel: '$count unassigned',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w700,
+                      height: 1,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _Tag extends StatelessWidget {
   const _Tag({
     required this.label,
@@ -694,8 +759,10 @@ class _Tag extends StatelessWidget {
             borderRadius: radius,
             onTap: onTap,
             child: Ink(
-              height: 18,
-              padding: const EdgeInsets.symmetric(horizontal: 5),
+              // Smaller than Sirius' 18 so it sits like Sirius' tags in a
+              // card of Polaris' proportions.
+              height: 15,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
               decoration: BoxDecoration(color: color, borderRadius: radius),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -703,10 +770,14 @@ class _Tag extends StatelessWidget {
                   Text(
                     label,
                     maxLines: 1,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      // Dark text on light fills (the light-mode S1 pink).
+                      color: color.computeLuminance() > 0.4
+                          ? Colors.black87
+                          : Colors.white,
                       fontWeight: FontWeight.w400,
-                      fontSize: 10,
+                      fontSize: 9,
+                      height: 1,
                     ),
                   ),
                 ],

@@ -598,8 +598,8 @@ class _DashboardState extends State<Dashboard> {
                                                               in repoList)
                                                             repo.watch,
                                                         ],
-                                                        hiddenStatuses:
-                                                            hiddenStatuses,
+                                                        // The footer counts
+                                                        // every status.
                                                         labelFilters: {
                                                           ..._labelFilters,
                                                         },

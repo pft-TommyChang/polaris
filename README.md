@@ -39,9 +39,10 @@ Polaris 只透過本機的 `gh` 做唯讀查詢，不會修改任何 Issue，也
 | --- | --- | --- |
 | 卡片標題 | Repo 名稱 | 在 App 內打開該 Repo 的 Issue 清單 |
 | 右上角數字 | 目前顯示的 Issue 總數 | 在 GitHub 打開同樣的查詢 |
+| 總數左邊的紅色徽章 | 尚未指派的新 Issue 數量（不受 Status 設定影響），沒有時不顯示 | 在 GitHub 查看這些 Issue |
 | 🏷 Tag 列 | 這張卡片只看哪些 Tag，`All tags` 代表全部 | 打開 Tag 清單，勾選要看的 Tag |
 | 長條圖 | 每個人負責的 Issue 數，依嚴重度分色 | 查看該成員的 Issue 清單 |
-| 底部標籤 | `New`（尚未指派）、`S1`/`S2`/`S3`、各狀態的數量 | 查看對應的 Issue |
+| 底部標籤 | `S1`/`S2`/`S3`、各狀態的數量 | 查看對應的 Issue |
 | 右下 ⌃ | 收合 / 展開卡片 | |
 
 拖曳標題左邊的 ☰ 可以調整卡片順序。
@@ -58,7 +59,7 @@ Polaris 只透過本機的 `gh` 做唯讀查詢，不會修改任何 Issue，也
 
 ### 4. Issue 清單
 
-從卡片標題或成員長條進入 Issue 清單後，可以用上方的 **Filter** 依 Tag 或負責人（People）篩選。點 Issue 會在瀏覽器開啟該 Issue；**Search on GitHub** 會在 GitHub 打開同樣條件的搜尋。
+從卡片標題或成員長條進入 Issue 清單時，會帶入卡片當下顯示的狀態，所以清單一開始的數量和你點的數字一樣。之後可以用上方的 **Filter** 依狀態（Status）、Tag 或負責人（People）自由組合篩選，只影響這次瀏覽，不會改到設定。點 Issue 會在瀏覽器開啟該 Issue；**Search on GitHub** 會在 GitHub 打開同樣條件的搜尋。
 
 ### 5. 工具列
 

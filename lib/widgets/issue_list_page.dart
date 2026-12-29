@@ -33,6 +33,9 @@ class IssueListPage extends StatefulWidget {
   final IssueMonitor monitor;
   final GitHubIssues github;
   final List<IssueWatch> watches;
+
+  /// Statuses hidden where the page was opened from; the Status row starts
+  /// here, so the page first shows as many issues as the number tapped.
   final Set<String> hiddenStatuses;
 
   /// Checked labels per repo key, from each card's label filter.
@@ -49,8 +52,11 @@ class _IssueListPageState extends State<IssueListPage> {
   IssueMonitor get monitor => widget.monitor;
   GitHubIssues get github => widget.github;
   List<IssueWatch> get watches => widget.watches;
-  Set<String> get hiddenStatuses => widget.hiddenStatuses;
   Map<String, Set<String>> get labelFilters => widget.labelFilters;
+
+  /// The page's Status row: statuses filtered out (`''` = no status).
+  /// Starts as the opener's; only for this visit, nothing is saved.
+  late Set<String> hiddenStatuses = {...widget.hiddenStatuses};
 
   /// The page's Tags row: selected tags (`''` = no labels); `null` = all.
   /// Only for this visit; nothing is saved.
@@ -74,6 +80,45 @@ class _IssueListPageState extends State<IssueListPage> {
     return issue.assignees.isEmpty
         ? people.contains('')
         : issue.assignees.any(people.contains);
+  }
+
+  /// Statuses on [issues] with counts, in GitHub's project order, then any
+  /// others; "No status" last.
+  List<_FilterOption> _statusOptions(List<GitHubIssue> issues) {
+    final counts = <String, int>{};
+    for (final issue in issues) {
+      counts.update(
+        issue.status ?? '',
+        (count) => count + 1,
+        ifAbsent: () => 1,
+      );
+    }
+    int rank(String status) {
+      final index = projectStatuses.indexWhere(
+        (name) => name.toLowerCase() == status.toLowerCase(),
+      );
+      return status.isEmpty
+          ? projectStatuses.length + 1
+          : index < 0
+          ? projectStatuses.length
+          : index;
+    }
+
+    final statuses = counts.keys.toList()
+      ..sort((a, b) {
+        final byRank = rank(a).compareTo(rank(b));
+        return byRank == 0 ? a.compareTo(b) : byRank;
+      });
+    return [
+      for (final status in statuses)
+        _FilterOption(
+          value: status,
+          label: status.isEmpty ? 'No status' : status,
+          hex: status.statusHex,
+          count: counts[status],
+          leading: GitHubStatusIcon(status: status, size: 12),
+        ),
+    ];
   }
 
   /// Assignees on [issues] with their avatars and counts, most issues
@@ -103,6 +148,12 @@ class _IssueListPageState extends State<IssueListPage> {
         _FilterOption(
           value: login,
           label: login.isEmpty ? 'Unassigned' : shortLogin(login),
+          // People have no color of their own, and a gray pill that is on
+          // looks just like one that is off: white when on (dark gray in
+          // light mode, where white would vanish), not yet another blue.
+          hex: Theme.of(context).brightness == Brightness.dark
+              ? 'ffffff'
+              : '57606a',
           count: counts[login],
           leading: login.isEmpty
               ? const Icon(Icons.person_off_outlined, size: 13)
@@ -145,13 +196,24 @@ class _IssueListPageState extends State<IssueListPage> {
             (watch: watch, result: monitor.resultFor(watch)),
         ];
         final loaded = groups.every((group) => group.result.snapshot != null);
-        // Tags / People row choices: from every issue the page could show.
-        final pageIssues = [
+        // Status row choices: every status on the page's issues.
+        final everyStatusIssues = [
           for (final group in groups)
             ...?group.result.snapshot
-                ?.withoutStatuses(hiddenStatuses)
-                .withLabels(labelFilters[group.watch.repoKey])
+                ?.withLabels(labelFilters[group.watch.repoKey])
                 .issues,
+        ];
+        final statusOptions = _statusOptions(everyStatusIssues);
+        final statusValues = {for (final o in statusOptions) o.value};
+        final shownStatuses = statusValues.difference(hiddenStatuses);
+        // null = every status, like the other rows.
+        final selectedStatuses = shownStatuses.length == statusValues.length
+            ? null
+            : shownStatuses;
+        // Tags / People row choices: from the issues of the shown statuses.
+        final pageIssues = [
+          for (final issue in everyStatusIssues)
+            if (!hiddenStatuses.contains(issue.status ?? '')) issue,
         ];
         final tagOptions = [
           for (final option in tagOptionsFor(pageIssues))
@@ -252,13 +314,22 @@ class _IssueListPageState extends State<IssueListPage> {
                             palette: palette,
                             count: snapshot == null ? null : count,
                             // "5 / 23" while the filters hide some issues.
-                            total: _tags == null && _people == null
+                            total:
+                                _tags == null &&
+                                    _people == null &&
+                                    selectedStatuses == null
                                 ? null
-                                : pageIssues.length,
-                            activeFilters: [_tags, _people].nonNulls.length,
+                                : everyStatusIssues.length,
+                            activeFilters: [
+                              selectedStatuses,
+                              _tags,
+                              _people,
+                            ].nonNulls.length,
                             filtersOpen: _filtersOpen,
                             onToggleFilters:
-                                tagOptions.isEmpty && peopleOptions.isEmpty
+                                statusOptions.isEmpty &&
+                                    tagOptions.isEmpty &&
+                                    peopleOptions.isEmpty
                                 ? null
                                 : () => setState(
                                     () => _filtersOpen = !_filtersOpen,
@@ -282,6 +353,15 @@ class _IssueListPageState extends State<IssueListPage> {
                                 ? _FilterSummary(
                                     palette: palette,
                                     parts: [
+                                      if (selectedStatuses case final shown?)
+                                        (
+                                          'Status',
+                                          [
+                                            for (final option in statusOptions)
+                                              if (shown.contains(option.value))
+                                                option.label,
+                                          ],
+                                        ),
                                       if (_tags case final tags?)
                                         (
                                           'Tags',
@@ -302,6 +382,7 @@ class _IssueListPageState extends State<IssueListPage> {
                                         ),
                                     ],
                                     onReset: () => setState(() {
+                                      hiddenStatuses = {};
                                       _tags = null;
                                       _people = null;
                                     }),
@@ -310,6 +391,22 @@ class _IssueListPageState extends State<IssueListPage> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.stretch,
                                     children: [
+                                      if (statusOptions.isNotEmpty)
+                                        _FilterBar(
+                                          palette: palette,
+                                          icon: Icons.donut_large_outlined,
+                                          title: 'Status',
+                                          keyName: 'status',
+                                          options: statusOptions,
+                                          selected: selectedStatuses,
+                                          onChanged: (shown) => setState(
+                                            () => hiddenStatuses = shown == null
+                                                ? {}
+                                                : statusValues.difference(
+                                                    shown,
+                                                  ),
+                                          ),
+                                        ),
                                       if (tagOptions.isNotEmpty)
                                         _FilterBar(
                                           palette: palette,
@@ -463,7 +560,7 @@ class _GitHubPalette {
   final Color link;
 }
 
-/// One choice on a filter row: a tag or a person.
+/// One choice on a filter row: a status, a tag or a person.
 class _FilterOption {
   const _FilterOption({
     required this.value,
@@ -474,7 +571,7 @@ class _FilterOption {
     this.compact = false,
   });
 
-  /// Tag name or login; `''` = no labels / unassigned.
+  /// Status, tag name or login; `''` = no status / no labels / unassigned.
   final String value;
   final String label;
 
@@ -485,7 +582,7 @@ class _FilterOption {
   final Widget? leading;
 }
 
-/// A filter row under the box header (Tags, People): tap a pill to select
+/// A filter row under the box header (Status, Tags, People): tap a pill to select
 /// or unselect it; All / Clear under the title. [selected] `null` means
 /// everything.
 class _FilterBar extends StatelessWidget {
@@ -503,8 +600,11 @@ class _FilterBar extends StatelessWidget {
   final IconData icon;
   final String title;
 
-  /// Keys: issue-{keyName}-{value}, issue-{keyName}s, …s-all, …s-clear.
+  /// Keys: issue-{keyName}-{value}, and issue-{plural}, …-all, …-clear
+  /// with plural "tags", "persons", "statuses".
   final String keyName;
+
+  String get _plural => keyName.endsWith('s') ? '${keyName}es' : '${keyName}s';
   final List<_FilterOption> options;
   final Set<String>? selected;
   final ValueChanged<Set<String>?> onChanged;
@@ -574,14 +674,14 @@ class _FilterBar extends StatelessWidget {
               Row(
                 children: [
                   action(
-                    'issue-${keyName}s-all',
+                    'issue-$_plural-all',
                     'All',
                     'Select all ${title.toLowerCase()}',
                     selected == null ? null : () => onChanged(null),
                   ),
                   Text('·', style: TextStyle(color: palette.muted)),
                   action(
-                    'issue-${keyName}s-clear',
+                    'issue-$_plural-clear',
                     'None',
                     'Unselect all ${title.toLowerCase()}',
                     selected?.isEmpty == true ? null : () => onChanged({}),
@@ -596,7 +696,7 @@ class _FilterBar extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.only(top: 2),
               child: Wrap(
-                key: ValueKey('issue-${keyName}s'),
+                key: ValueKey('issue-$_plural'),
                 spacing: 4,
                 runSpacing: 4,
                 children: [
@@ -606,12 +706,11 @@ class _FilterBar extends StatelessWidget {
                       onTap: () => _toggle(option.value),
                       child: MouseRegion(
                         cursor: SystemMouseCursors.click,
-                        child: Opacity(
-                          opacity:
-                              selected == null ||
-                                  selected.contains(option.value)
-                              ? 1
-                              : 0.35,
+                        child: _Unselected(
+                          // Off: gray and faded, so it can't pass for on.
+                          off:
+                              selected != null &&
+                              !selected.contains(option.value),
                           child: Tooltip(
                             message: option.compact ? option.label : '',
                             child: LabelPill(
@@ -635,6 +734,32 @@ class _FilterBar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A filter pill that is switched off: drained of color and faded, while
+/// pills that are on keep their full color.
+class _Unselected extends StatelessWidget {
+  const _Unselected({required this.off, required this.child});
+
+  final bool off;
+  final Widget child;
+
+  // Luminance-weighted grayscale.
+  static const _grayscale = ColorFilter.matrix([
+    0.2126, 0.7152, 0.0722, 0, 0, //
+    0.2126, 0.7152, 0.0722, 0, 0, //
+    0.2126, 0.7152, 0.0722, 0, 0, //
+    0, 0, 0, 1, 0, //
+  ]);
+
+  @override
+  Widget build(BuildContext context) => off
+      ? Opacity(
+          key: const ValueKey('filter-off'),
+          opacity: 0.4,
+          child: ColorFiltered(colorFilter: _grayscale, child: child),
+        )
+      : child;
 }
 
 class _BoxHeader extends StatelessWidget {
