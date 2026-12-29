@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:settings_ui/settings_ui.dart';
 
+import '../github_issues.dart';
 import '../issue_monitor.dart';
 import '../view_settings.dart';
+import 'github_link.dart';
 import 'status_style.dart';
 import 'toast.dart';
 
@@ -16,7 +18,11 @@ class SettingsPage extends StatefulWidget {
     required this.settings,
     this.monitor,
     this.statusFilter,
+    this.github,
   });
+
+  /// For Check for updates; without it the row isn't shown.
+  final GitHubIssues? github;
 
   final ValueNotifier<ViewSettings> settings;
 
@@ -29,11 +35,67 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
+  late final Future<PackageInfo> _info = PackageInfo.fromPlatform();
+
   // "1.0.0 (1)" like Sirius' About → Version; a dash if it can't be read.
-  late final Future<String> _version = PackageInfo.fromPlatform().then(
+  late final Future<String> _version = _info.then(
     (info) => '${info.version} (${info.buildNumber})',
     onError: (Object _) => '—',
   );
+
+  bool _checking = false;
+
+  /// Asks GitHub for Polaris' latest release and says whether it's newer,
+  /// with a way to its release page either way.
+  Future<void> _checkForUpdates(GitHubIssues github) async {
+    setState(() => _checking = true);
+    String title;
+    String message;
+    Uri page = Uri.https('github.com', '/$polarisRepository/releases');
+    var newer = false;
+    try {
+      final (current, latest) = await (
+        _info.then((info) => info.version),
+        github.latestRelease(polarisRepository),
+      ).wait;
+      page = latest.url;
+      newer = compareVersions(latest.version, current) > 0;
+      title = newer ? 'Polaris ${latest.version} is available' : 'Up to date';
+      message = newer
+          ? 'You have $current. Download the new version from its release '
+                'page and replace Polaris.app.'
+          : 'Polaris $current is the latest version.';
+    } on ParallelWaitError<(String?, GitHubRelease?), dynamic> catch (error) {
+      title = "Couldn't check for updates";
+      message = switch (error.errors) {
+        (_, final GitHubFailure failure) => failure.summary,
+        _ => 'Unknown error',
+      };
+    }
+    if (!mounted) return;
+    setState(() => _checking = false);
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(newer ? 'Later' : 'OK'),
+          ),
+          FilledButton(
+            key: const ValueKey('update-open-release'),
+            onPressed: () {
+              Navigator.pop(context);
+              openGitHubLink(this.context, github, page);
+            },
+            child: Text(newer ? 'Open release page' : 'Open releases'),
+          ),
+        ],
+      ),
+    );
+  }
 
   void _update(ViewSettings next) => widget.settings.value = next;
 
@@ -268,6 +330,19 @@ class _SettingsPageState extends State<SettingsPage> {
               builder: (context, snapshot) => Text(snapshot.data ?? '—'),
             ),
           ),
+          if (widget.github case final github?)
+            SettingsTile(
+              key: const ValueKey('setting-check-update'),
+              leading: const Icon(Icons.system_update_alt),
+              title: const Text('Check for updates'),
+              trailing: _checking
+                  ? const SizedBox.square(
+                      dimension: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : null,
+              onPressed: _checking ? null : (_) => _checkForUpdates(github),
+            ),
         ],
       ),
     ],

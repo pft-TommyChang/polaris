@@ -98,6 +98,7 @@ RD 修好、把狀態改成 In review 之後，QA 開的單要交回開單的 QA
 | Full Page | 一頁只顯示一張卡片，用 ← / → 或觸控板滑動切換，適合掛在大螢幕上 |
 | Count | 在長條圖上顯示數字 |
 | Teams | 各角色對應的 GitHub team（格式 `organization/team`，可以多個）。預設 RD：`perfect-corp/app-ap`、`perfect-corp/app-ai`；PM：`perfect-corp/pm`；QA：`perfect-corp/qa`。工具列的角色按鈕會用到；QA 也用在 Re-assign |
+| Check for updates | 在 About 區：向 GitHub 查最新版本，有新版會顯示版本號，按 **Open release page** 前往下載頁 |
 
 監控清單可以從右下角 👁 **Watches** 編輯或刪除。
 

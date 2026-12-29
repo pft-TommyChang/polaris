@@ -187,6 +187,35 @@ Uri withAssigneesQuery(Uri url, Iterable<String>? logins) {
 
 typedef GitHubUser = ({String login, String? avatarUrl});
 
+/// Where Polaris itself is released (Setting → About → Check for updates).
+const polarisRepository = 'pft-TommyChang/polaris';
+
+/// A published release: its version without the leading "v", and its page.
+typedef GitHubRelease = ({String version, Uri url});
+
+/// Compares dotted versions number by number ("1.10.0" > "1.9.2"); a
+/// leading "v" and any "+build" or "-pre" suffix are ignored.
+int compareVersions(String a, String b) {
+  List<int> parts(String version) => [
+    for (final part
+        in version
+            .replaceFirst(RegExp('^v'), '')
+            .split(RegExp(r'[+-]'))
+            .first
+            .split('.'))
+      int.tryParse(part) ?? 0,
+  ];
+  final left = parts(a);
+  final right = parts(b);
+  for (var i = 0; i < left.length || i < right.length; i++) {
+    final byPart = (i < left.length ? left[i] : 0).compareTo(
+      i < right.length ? right[i] : 0,
+    );
+    if (byPart != 0) return byPart;
+  }
+  return 0;
+}
+
 /// A repo label: name and GitHub hex color (no `#`).
 typedef RepoLabel = ({String name, String? color});
 
@@ -555,6 +584,15 @@ class GitHubIssues {
       );
     }
   }
+
+  /// The newest published (non-draft, non-prerelease) release.
+  Future<GitHubRelease> latestRelease(String repository) => _api(
+    'repos/$repository/releases/latest',
+    (json) => (
+      version: (json['tag_name'] as String).replaceFirst(RegExp('^v'), ''),
+      url: Uri.parse(json['html_url'] as String),
+    ),
+  );
 
   /// Members of a GitHub team given as "org/team-slug", lowercase logins.
   Future<Set<String>> teamMembers(String team) {

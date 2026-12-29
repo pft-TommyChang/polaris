@@ -417,6 +417,7 @@ class _DashboardState extends State<Dashboard> {
           settings: widget.settings,
           monitor: widget.monitor,
           statusFilter: _statusFilter,
+          github: widget.github,
         ),
       ),
     );

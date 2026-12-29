@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:polaris/github_issues.dart';
 import 'package:polaris/issue_monitor.dart';
 import 'package:polaris/main.dart';
@@ -2336,6 +2337,64 @@ void main() {
     await setQaTeams(['example/testers', 'example/missing']);
     expect(find.byKey(const ValueKey('reassign')), findsNothing);
   });
+
+  testWidgets('Setting -> Check for updates opens the release page', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(420, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    PackageInfo.setMockInitialValues(
+      appName: 'Polaris',
+      packageName: 'com.example.polaris',
+      version: '1.1.0',
+      buildNumber: '110',
+      buildSignature: '',
+    );
+    final github = _GitHubFixture()
+      ..release = (
+        version: '1.2.0',
+        url: Uri.parse(
+          'https://github.com/example/polaris/releases/tag/v1.2.0',
+        ),
+      );
+    final monitor = IssueMonitor(
+      openIssues: (_) async => const IssueSnapshot([]),
+      watches: [const IssueWatch.tagged('example/first')],
+    );
+    await tester.pumpWidget(
+      PolarisApp(monitor: monitor, github: github, store: _MemoryStore()),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    final row = find.byKey(const ValueKey('setting-check-update'));
+    Future<void> check() async {
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+    }
+
+    // A newer release: say so, and open its page.
+    await check();
+    expect(find.text('Polaris 1.2.0 is available'), findsOneWidget);
+    expect(find.textContaining('You have 1.1.0'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('update-open-release')));
+    await tester.pumpAndSettle();
+    expect(github.openedUrls.last.path, '/example/polaris/releases/tag/v1.2.0');
+
+    // The same version: up to date.
+    github.release = (
+      version: '1.1.0',
+      url: Uri.parse('https://github.com/example/polaris/releases/tag/v1.1.0'),
+    );
+    await check();
+    expect(find.text('Up to date'), findsOneWidget);
+    expect(find.text('Polaris 1.1.0 is the latest version.'), findsOneWidget);
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(find.text('Up to date'), findsNothing);
+  });
 }
 
 class _MemoryStore extends WatchStore {
@@ -2400,6 +2459,15 @@ class _GitHubFixture extends GitHubIssues {
 
   /// QA team members by team; none unless a test sets them.
   final teams = <String, Set<String>>{};
+
+  /// Polaris' latest release, for Check for updates.
+  GitHubRelease release = (
+    version: '1.0.0',
+    url: Uri.parse('https://github.com/example/polaris/releases/tag/v1.0.0'),
+  );
+
+  @override
+  Future<GitHubRelease> latestRelease(String repository) async => release;
 
   @override
   Future<Set<String>> teamMembers(String team) async => teams[team] ?? {};
