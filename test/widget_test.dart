@@ -886,21 +886,21 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    // Clone, Card Shot, separator, Layout, separator, Remove.
+    // Clone, Copy as Image, separator, Layout, separator, Remove.
     await tester.tap(
       find.byKey(const ValueKey('example/first#iOS~0')),
       buttons: kSecondaryButton,
     );
     expect(contextMenu.labels, [
       'Clone',
-      'Card Shot',
+      'Copy as Image',
       null,
       'Layout',
       null,
       'Remove',
     ]);
 
-    // Card Shot: the card as a PNG, handed to the native clipboard.
+    // Copy as Image: the card as a PNG, handed to the native clipboard.
     Uint8List? copied;
     const window = MethodChannel('polaris/window');
     final messenger = tester.binding.defaultBinaryMessenger;
@@ -912,7 +912,7 @@ void main() {
     await tester.pumpAndSettle();
     // Rendering to an image needs real async work.
     await tester.runAsync(() async {
-      contextMenu.select('Card Shot');
+      contextMenu.select('Copy as Image');
       for (var i = 0; i < 50 && copied == null; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
       }

@@ -290,12 +290,12 @@ class _DashboardState extends State<Dashboard> {
 
   /// Sirius-style card context menu (native macOS menu): Clone, Layout ›,
   /// Remove.
-  /// Each card's RepaintBoundary, for Card Shot.
+  /// Each card's RepaintBoundary, for Copy as Image.
   final _shotKeys = <String, GlobalKey>{};
 
-  /// Right-click → Card Shot: renders the card at the screen's resolution
+  /// Right-click → Copy as Image: renders the card at the screen's resolution
   /// and puts the PNG on the clipboard.
-  Future<void> _copyCardShot(String cardKey) async {
+  Future<void> _copyCardImage(String cardKey) async {
     final toast = toaster(context);
     final boundary =
         _shotKeys[cardKey]?.currentContext?.findRenderObject()
@@ -321,7 +321,10 @@ class _DashboardState extends State<Dashboard> {
         onSelected: () => _addWatch(index, watch.labels),
       ),
       // This card as an image on the clipboard, to paste anywhere.
-      ContextMenuItem('Card Shot', onSelected: () => _copyCardShot(cardKey)),
+      ContextMenuItem(
+        'Copy as Image',
+        onSelected: () => _copyCardImage(cardKey),
+      ),
       null,
       ContextMenuItem(
         'Layout',
@@ -373,7 +376,7 @@ class _DashboardState extends State<Dashboard> {
       onSecondaryTap: () => _showCardMenu(index, cardKey),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
-        // What Card Shot captures.
+        // What Copy as Image captures.
         child: RepaintBoundary(
           key: _shotKeys.putIfAbsent(cardKey, GlobalKey.new),
           child: IssueCard(

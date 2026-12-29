@@ -13,7 +13,7 @@ Future<void> setNativeAppearance(ThemeMode mode) async {
   }
 }
 
-/// Puts a PNG image on the macOS clipboard (right-click → Card Shot); false
+/// Puts a PNG image on the macOS clipboard (right-click → Copy as Image); false
 /// if it couldn't (e.g. in widget tests, with no native window).
 Future<bool> copyImageToClipboard(Uint8List png) async {
   try {

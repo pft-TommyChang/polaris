@@ -55,7 +55,7 @@ Polaris 透過本機的 `gh` 查詢 GitHub，也不另外保存你的帳號密�
 在卡片上按右鍵還有：
 
 - **Clone**：複製這張卡片
-- **Card Shot**：把這張卡片截成圖片放到剪貼簿，可以直接貼到 Slack、Mail 等
+- **Copy as Image**：把這張卡片截成圖片放到剪貼簿，可以直接貼到 Slack、Mail 等
 - **Layout**：調整卡片高度
 - **Remove**：移除卡片
 

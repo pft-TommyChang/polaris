@@ -26,7 +26,7 @@ class MainFlutterWindow: NSWindow {
         }
         NSApp.appearance = appearance
         result(nil)
-      // Right-click → Card Shot: a card's PNG onto the clipboard, as an
+      // Right-click → Copy as Image: a card's PNG onto the clipboard, as an
       // image (most apps) and as PNG data (the rest).
       case "copyImage":
         guard let png = call.arguments as? FlutterStandardTypedData,
