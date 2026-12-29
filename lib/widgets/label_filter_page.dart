@@ -15,6 +15,7 @@ void openTagList(
   BuildContext context, {
   required String repository,
   required List<GitHubIssue> issues,
+  List<GitHubIssue>? countIn,
   required Set<String>? selected,
   required ValueChanged<Set<String>?> onChanged,
   AddTagWatch? onAddWatch,
@@ -24,8 +25,8 @@ void openTagList(
     MaterialPageRoute(
       builder: (_) => LabelFilterPage(
         repository: repository,
-        options: Future.value(tagOptionsFor(issues)),
-        issues: issues,
+        options: Future.value(tagOptionsFor(issues, countIn: countIn)),
+        issues: countIn ?? issues,
         selected: selected,
         onChanged: onChanged,
         onAddWatch: onAddWatch,
@@ -35,18 +36,25 @@ void openTagList(
   );
 }
 
-/// Labels found on [issues], most used first, then "No labels".
-List<TagOption> tagOptionsFor(List<GitHubIssue> issues) {
-  final counts = <String, int>{};
+/// Labels found on [issues], most used first, then "No labels". With
+/// [countIn] (e.g. the toolbar role's issues), counts come from those
+/// instead: every tag stays listed, 0 where none of them have it.
+List<TagOption> tagOptionsFor(
+  List<GitHubIssue> issues, {
+  List<GitHubIssue>? countIn,
+}) {
+  final found = <String>{};
   final colors = <String, String>{};
   for (final issue in issues) {
-    if (issue.labels.isEmpty) {
-      counts.update('', (count) => count + 1, ifAbsent: () => 1);
-    }
-    for (final label in issue.labels) {
-      counts.update(label, (count) => count + 1, ifAbsent: () => 1);
-    }
+    if (issue.labels.isEmpty) found.add('');
+    found.addAll(issue.labels);
     colors.addAll(issue.labelColors);
+  }
+  final counts = {for (final name in found) name: 0};
+  for (final issue in countIn ?? issues) {
+    for (final label in issue.labels.isEmpty ? [''] : issue.labels) {
+      if (counts.containsKey(label)) counts[label] = counts[label]! + 1;
+    }
   }
   final names = counts.keys.where((label) => label.isNotEmpty).toList()
     ..sort((a, b) {

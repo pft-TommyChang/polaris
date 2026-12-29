@@ -1971,6 +1971,21 @@ void main() {
       expect(find.byKey(ValueKey('toolbar-role-$role')), findsWidgets);
     }
     expect(find.byKey(const ValueKey('toolbar-status-Todo')), findsNothing);
+    // A line between the roles and All.
+    final pm = tester.getRect(
+      find.byKey(const ValueKey('toolbar-role-PM')).first,
+    );
+    final allRow = tester.getRect(
+      find.byKey(const ValueKey('toolbar-role-All')).first,
+    );
+    final lines = find.byType(Divider);
+    expect(
+      [
+        for (var k = 0; k < lines.evaluate().length; k++)
+          tester.getCenter(lines.at(k)).dy,
+      ].any((y) => y > pm.bottom - 1 && y < allRow.top + 1),
+      isTrue,
+    );
     // Each role's open issues after its name; #4 (pat and rita) counts for
     // both RD and PM.
     for (final (role, count) in [

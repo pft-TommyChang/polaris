@@ -37,7 +37,9 @@ class RoleFilterButton extends StatelessWidget {
       // whatever is underneath (a card, a bar, a link).
       consumeOutsideTap: true,
       menuChildren: [
-        for (final role in _roles)
+        for (final role in _roles) ...[
+          // The roles, then All on its own below a line.
+          if (role == null) const Divider(height: 8),
           MenuItemButton(
             key: ValueKey('toolbar-role-${_label(role)}'),
             leadingIcon: SizedBox.square(
@@ -93,6 +95,7 @@ class RoleFilterButton extends StatelessWidget {
               ),
             ),
           ),
+        ],
       ],
       builder: (context, controller, _) => Tooltip(
         message:

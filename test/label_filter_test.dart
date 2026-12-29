@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:polaris/github_issues.dart';
+import 'package:polaris/widgets/label_filter_page.dart';
 
 Map<String, dynamic> _issue(int number, List<String> labels) => {
   'number': number,
@@ -50,6 +51,22 @@ void main() {
         {'bug'},
       ).queryParameters['q'],
       'is:issue is:open label:"bug"',
+    );
+  });
+
+  test('tag counts can come from a subset; every tag stays, 0 if none', () {
+    final all = snapshot.issues;
+    // Say the toolbar role has only #2 (bug, Android).
+    final role = [all.firstWhere((issue) => issue.number == 2)];
+    final options = {
+      for (final option in tagOptionsFor(all, countIn: role))
+        option.name: option.count,
+    };
+    expect(options, {'bug': 1, 'Android': 1, 'iOS': 0, '': 0});
+    // Without a subset, counts are over every issue.
+    expect(
+      {for (final option in tagOptionsFor(all)) option.name: option.count},
+      {'bug': 2, 'iOS': 1, 'Android': 1, '': 1},
     );
   });
 }

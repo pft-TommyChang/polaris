@@ -315,6 +315,19 @@ class IssueCard extends StatelessWidget {
                       for (final issue in allIssues)
                         if (!hiddenStatuses.contains(issue.status ?? '')) issue,
                     ],
+                    // Counts follow the toolbar's role; tags with none of
+                    // its issues stay listed at 0.
+                    countIn: switch (assignees) {
+                      null => null,
+                      final who => [
+                        for (final issue in allIssues)
+                          if (!hiddenStatuses.contains(issue.status ?? '') &&
+                              issue.assignees.any(
+                                (login) => who.contains(login.toLowerCase()),
+                              ))
+                            issue,
+                      ],
+                    },
                     selected: labelFilter,
                     onChanged: onChanged,
                     onAddWatch: onAddWatch,
