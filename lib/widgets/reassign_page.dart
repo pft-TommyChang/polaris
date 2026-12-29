@@ -5,6 +5,7 @@ import '../issue_monitor.dart';
 import '../role_teams.dart';
 import '../view_settings.dart';
 import 'account_chip.dart';
+import 'filter_bar.dart';
 import 'github_link.dart';
 import 'toast.dart';
 
@@ -42,6 +43,18 @@ class _ReassignPageState extends State<ReassignPage> {
 
   /// Why an issue couldn't be re-assigned, by number; cleared on retry.
   final _failed = <int, String>{};
+
+  /// The People row: current assignees whose issues are shown (`''` =
+  /// unassigned); null = everyone. Batch re-assign only touches shown ones.
+  Set<String>? _people;
+
+  bool _shown(GitHubIssue issue) => switch (_people) {
+    null => true,
+    final people =>
+      issue.assignees.isEmpty
+          ? people.contains('')
+          : issue.assignees.any(people.contains),
+  };
 
   List<GitHubIssue> get _issues =>
       switch (widget.roleTeams.members(TeamRole.qa)) {
@@ -100,13 +113,23 @@ class _ReassignPageState extends State<ReassignPage> {
     await widget.monitor.refresh();
   }
 
+  /// All / None beside the People pills, about their size.
+  static final _smallButton = TextButton.styleFrom(
+    visualDensity: VisualDensity.compact,
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    minimumSize: const Size(0, 24),
+    padding: const EdgeInsets.symmetric(horizontal: 6),
+    textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+  );
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return ListenableBuilder(
       listenable: Listenable.merge([widget.monitor, widget.roleTeams]),
       builder: (context, _) {
-        final issues = _issues;
+        final all = _issues;
+        final issues = all.where(_shown).toList();
         final checked = [
           for (final issue in issues)
             if (!_unchecked.contains(issue.number)) issue,
@@ -118,42 +141,66 @@ class _ReassignPageState extends State<ReassignPage> {
             widget.monitor.cardFor(widget.watch).snapshot != null &&
             teams.members(TeamRole.qa) != null;
         return Scaffold(
-          appBar: AppBar(title: const Text('Re-assign to creator')),
+          appBar: AppBar(title: const Text('Batch re-assign')),
           body: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                 child: Row(
                   children: [
                     Expanded(
                       child: Text(
-                        '${widget.watch.repoName} · In review, opened by QA '
-                        'but not assigned to QA',
+                        '${widget.watch.repoName} · In review, assign to QA',
                         style: TextStyle(color: scheme.onSurfaceVariant),
                       ),
-                    ),
-                    TextButton(
-                      key: const ValueKey('reassign-all'),
-                      onPressed: busy || _unchecked.isEmpty
-                          ? null
-                          : () => setState(_unchecked.clear),
-                      child: const Text('All'),
-                    ),
-                    TextButton(
-                      key: const ValueKey('reassign-none'),
-                      onPressed: busy || checked.isEmpty
-                          ? null
-                          : () => setState(
-                              () => _unchecked.addAll(
-                                issues.map((issue) => issue.number),
-                              ),
-                            ),
-                      child: const Text('None'),
                     ),
                   ],
                 ),
               ),
+              // Who has them now, like Open Issues' People row.
+              if (all.isNotEmpty)
+                FilterBar(
+                  palette: GitHubPalette.of(context),
+                  icon: Icons.person_outline,
+                  title: 'People',
+                  keyName: 'person',
+                  allNone: false,
+                  showTitle: false,
+                  // The list's own checkbox All / None, at the right end.
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TextButton(
+                        key: const ValueKey('reassign-all'),
+                        style: _smallButton,
+                        onPressed: busy || checked.length == issues.length
+                            ? null
+                            : () => setState(
+                                () => _unchecked.removeAll(
+                                  issues.map((issue) => issue.number),
+                                ),
+                              ),
+                        child: const Text('All'),
+                      ),
+                      TextButton(
+                        key: const ValueKey('reassign-none'),
+                        style: _smallButton,
+                        onPressed: busy || checked.isEmpty
+                            ? null
+                            : () => setState(
+                                () => _unchecked.addAll(
+                                  issues.map((issue) => issue.number),
+                                ),
+                              ),
+                        child: const Text('None'),
+                      ),
+                    ],
+                  ),
+                  options: assigneeOptions(context, all),
+                  selected: _people,
+                  onChanged: (people) => setState(() => _people = people),
+                ),
               const Divider(height: 1),
               Expanded(
                 child: qaError != null

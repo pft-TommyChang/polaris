@@ -2148,13 +2148,50 @@ void main() {
       findsOneWidget,
     );
     await tap('reassign');
-    expect(find.text('Re-assign to creator'), findsOneWidget);
+    expect(find.text('Batch re-assign'), findsOneWidget);
+    expect(find.text('first · In review, assign to QA'), findsOneWidget);
     for (final number in [1, 2, 5]) {
       expect(checked(number), isTrue, reason: '#$number checked at first');
     }
     expect(find.byKey(const ValueKey('reassign-issue-3')), findsNothing);
     expect(find.byKey(const ValueKey('reassign-issue-4')), findsNothing);
     expect(find.byKey(const ValueKey('reassign-issue-6')), findsNothing);
+    expect(find.text('Batch re-assign 3 to creator'), findsOneWidget);
+
+    // People, in Open Issues' style: avatar pills with counts for who has
+    // them now (#1 alice, #5 bob, #2 nobody); the batch follows the list.
+    for (final (person, count) in [('alice', '1'), ('bob', '1'), ('', '1')]) {
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey('issue-person-$person')),
+          matching: find.text(count),
+        ),
+        findsOneWidget,
+        reason: person,
+      );
+    }
+    // Just the icon, no "People"; the list's All / None at the row's right.
+    expect(find.text('People'), findsNothing);
+    expect(
+      tester.getRect(find.byKey(const ValueKey('reassign-all'))).left,
+      greaterThan(
+        tester.getRect(find.byKey(const ValueKey('issue-person-'))).right,
+      ),
+    );
+    // No All · None here; tapping alice and "Unassigned" off leaves bob's #5.
+    expect(find.byKey(const ValueKey('issue-persons-all')), findsNothing);
+    expect(find.byKey(const ValueKey('issue-persons-clear')), findsNothing);
+    await tap('issue-person-alice');
+    await tap('issue-person-');
+    expect(find.byKey(const ValueKey('reassign-issue-5')), findsOneWidget);
+    expect(find.byKey(const ValueKey('reassign-issue-1')), findsNothing);
+    expect(find.byKey(const ValueKey('reassign-issue-2')), findsNothing);
+    expect(find.text('Batch re-assign 1 to creator'), findsOneWidget);
+    // "Unassigned" back on shows #2 too; alice back on is everyone again.
+    await tap('issue-person-');
+    expect(find.byKey(const ValueKey('reassign-issue-2')), findsOneWidget);
+    expect(find.text('Batch re-assign 2 to creator'), findsOneWidget);
+    await tap('issue-person-alice');
     expect(find.text('Batch re-assign 3 to creator'), findsOneWidget);
 
     await tap('reassign-none');
