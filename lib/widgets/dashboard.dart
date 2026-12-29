@@ -16,6 +16,7 @@ import 'issue_card.dart';
 import 'issue_list_page.dart';
 import 'refresh_control.dart';
 import 'settings_page.dart';
+import 'status_filter_button.dart';
 import 'status_style.dart';
 import 'toast.dart';
 import 'watches_page.dart';
@@ -462,6 +463,9 @@ class _DashboardState extends State<Dashboard> {
                       child: Row(
                         children: [
                           Flexible(
+                            // The account gets most of the width; the status
+                            // pill (flex 1) ellipsizes first.
+                            flex: 3,
                             child: Align(
                               alignment: Alignment.centerLeft,
                               child: AccountChip(
@@ -483,14 +487,23 @@ class _DashboardState extends State<Dashboard> {
                               ),
                             ),
                           ),
+                          // Which statuses the cards show, with the RD / QA
+                          // presets (same as Setting → Status). The account
+                          // keeps the rest of the width.
                           const SizedBox(width: 6),
+                          Flexible(
+                            child: StatusFilterButton(
+                              monitor: monitor,
+                              filter: _statusFilter,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
                           RefreshControl(
                             nextAutoRefresh: monitor.nextAutoRefresh,
                             interval: monitor.interval,
                             lastRefresh: monitor.lastCompleteRefresh,
                             refreshing: monitor.refreshing,
                             onRefresh: monitor.refresh,
-                            showCountdown: widget.settings.value.showCountdown,
                           ),
                         ],
                       ),

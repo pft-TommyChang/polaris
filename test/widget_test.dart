@@ -18,29 +18,22 @@ import 'package:polaris/widgets/status_style.dart';
 const defaultRepository = 'example/ExampleApp';
 
 void main() {
-  testWidgets('counts down to the next auto-refresh beside the ring', (
+  testWidgets('refresh ring fills with the time since the last refresh', (
     tester,
   ) async {
-    final updated = DateTime.now().subtract(const Duration(minutes: 13));
-    Widget control({
-      Duration? interval,
-      DateTime? due,
-      bool showCountdown = true,
-    }) => MaterialApp(
+    Widget control({Duration? interval, DateTime? due}) => MaterialApp(
       home: Scaffold(
         body: RefreshControl(
           nextAutoRefresh: due,
           interval: interval,
-          lastRefresh: updated,
+          lastRefresh: DateTime.now(),
           refreshing: false,
           onRefresh: () {},
-          showCountdown: showCountdown,
         ),
       ),
     );
     const tenMinutes = Duration(minutes: 10);
     final ring = find.byType(CircularProgressIndicator);
-    final label = find.byKey(const ValueKey('refresh-label'));
     double ringValue() => tester.widget<CircularProgressIndicator>(ring).value!;
 
     // 9:59 of 10 minutes left: just a sliver of the ring.
@@ -51,38 +44,23 @@ void main() {
       ),
     );
     expect(ringValue(), lessThan(0.01));
+    expect(tester.getSize(ring), const Size.square(26));
+    // Just the ring and the button: no time label.
+    expect(find.byType(Text), findsNothing);
+    expect(find.byIcon(Icons.refresh), findsOneWidget);
 
-    // Countdown off (the default): ring and button, no label.
+    // Half the interval gone: half full.
     await tester.pumpWidget(
       control(
         interval: tenMinutes,
-        due: DateTime.now().add(const Duration(minutes: 4)),
-        showCountdown: false,
+        due: DateTime.now().add(const Duration(minutes: 5)),
       ),
     );
-    expect(label, findsNothing);
-    expect(ringValue(), closeTo(0.6, 0.01));
-    expect(find.byIcon(Icons.refresh), findsOneWidget);
-
-    final due = DateTime.now().add(const Duration(minutes: 5, seconds: 2));
-    await tester.pumpWidget(control(interval: tenMinutes, due: due));
-    expect(tester.getSize(ring), const Size.square(26));
-    // Half the interval gone: the ring is half full.
     expect(ringValue(), closeTo(0.5, 0.01));
-    expect(tester.widget<Text>(label).data, matches(RegExp(r'^5:0[12]$')));
-    final labelRect = tester.getRect(label);
-    final ringRect = tester.getRect(ring);
-    expect(labelRect.right, lessThan(ringRect.left));
-    expect(labelRect.center.dy, closeTo(ringRect.center.dy, 0.01));
 
-    // Auto-refresh off: no countdown, the last update time instead.
+    // Auto-refresh off: an empty ring.
     await tester.pumpWidget(control());
-    final time = MaterialLocalizations.of(tester.element(ring)).formatTimeOfDay(
-      TimeOfDay.fromDateTime(updated),
-      alwaysUse24HourFormat: true,
-    );
-    expect(tester.widget<Text>(label).data, time);
-    expect(tester.widget<CircularProgressIndicator>(ring).value, 0);
+    expect(ringValue(), 0);
   });
 
   testWidgets(
@@ -1931,6 +1909,112 @@ void main() {
       );
     },
   );
+
+  testWidgets('toolbar status filter: RD / QA presets and per-status toggles', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final store = _MemoryStore();
+    final monitor = IssueMonitor(
+      openIssues: (_) async => IssueSnapshot([
+        _issue(1, 'A', assignees: ['alice'], status: 'Todo'),
+        _issue(2, 'B', assignees: ['alice'], status: 'In progress'),
+        _issue(3, 'C', assignees: ['bob'], status: 'In review'),
+        _issue(4, 'D', assignees: ['bob'], status: 'Backlog'),
+        _issue(5, 'E', assignees: ['bob'], status: 'Backlog'),
+      ]),
+      watches: [const IssueWatch.tagged('example/first')],
+    );
+    await tester.pumpWidget(
+      PolarisApp(
+        monitor: monitor,
+        github: _GitHubFixture(),
+        store: store,
+        // First launch: no saved choice.
+        hiddenStatuses: null,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    String summary() => tester
+        .widget<Text>(find.byKey(const ValueKey('toolbar-status-summary')))
+        .data!;
+    String total() =>
+        tester.widget<Text>(find.byKey(const ValueKey('card-total'))).data!;
+    Future<void> tap(String key) async {
+      // Menu items can be found twice (the menu and its layout copy).
+      await tester.tap(find.byKey(ValueKey(key)).first);
+      await tester.pumpAndSettle();
+    }
+
+    // Never chosen: the RD preset (Todo, In progress).
+    expect(summary(), 'RD');
+    expect(total(), '2');
+
+    await tap('toolbar-status-filter');
+    // Presets read just "RD" / "QA".
+    for (final team in ['RD', 'QA', 'All']) {
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey('toolbar-preset-$team')).first,
+          matching: find.text(team),
+        ),
+        findsOneWidget,
+      );
+    }
+    // A click outside only closes the menu: the footer's "open issues"
+    // link under it doesn't open the issue list.
+    await tester.tap(
+      find.byTooltip('View all open issues'),
+      warnIfMissed: false,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('toolbar-preset-QA')), findsNothing);
+    expect(find.text('Open Issues'), findsNothing);
+
+    // A preset applies and closes the menu in one click.
+    await tap('toolbar-status-filter');
+    await tap('toolbar-preset-QA');
+    expect(find.byKey(const ValueKey('toolbar-preset-RD')), findsNothing);
+    expect(summary(), 'QA');
+    expect(total(), '3');
+    expect(store.hiddenStatuses, containsAll(['Todo', 'In progress']));
+
+    await tap('toolbar-status-filter');
+    await tap('toolbar-preset-All');
+    expect(find.byKey(const ValueKey('toolbar-preset-RD')), findsNothing);
+    expect(summary(), 'All');
+    expect(total(), '5');
+
+    await tap('toolbar-status-filter');
+    await tap('toolbar-preset-QA');
+
+    // A status on top of the preset: neither RD / QA / All, so just the
+    // funnel icon, with the statuses in its tooltip. Checkboxes keep the
+    // menu open.
+    await tap('toolbar-status-filter');
+    await tap('toolbar-status-Todo');
+    expect(find.byKey(const ValueKey('toolbar-preset-RD')), findsWidgets);
+    expect(find.byKey(const ValueKey('toolbar-status-summary')), findsNothing);
+    expect(find.byKey(const ValueKey('toolbar-status-custom')), findsOneWidget);
+    expect(find.byTooltip('Showing Backlog, Todo, In review'), findsOneWidget);
+    expect(total(), '4');
+    await tester.tapAt(const Offset(5, 590)); // close the menu
+    await tester.pumpAndSettle();
+
+    // Same filter as Setting -> Status.
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    final todoSwitch = find.descendant(
+      of: find.byKey(const ValueKey('setting-status-Todo')),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Switch || widget is CupertinoSwitch,
+      ),
+    );
+    expect((tester.widget(todoSwitch) as dynamic).value as bool, isTrue);
+  });
 }
 
 class _MemoryStore extends WatchStore {

@@ -67,6 +67,25 @@ class StatusFilter extends ChangeNotifier {
   /// The RD preset.
   static const defaultStatuses = {'Todo', 'In progress'};
 
+  /// The statuses to offer, from those [found] on issues: every project
+  /// status in GitHub's order, then any others, "no status" (`''`) last.
+  /// A repo's own spelling ("In Progress") wins so the filter matches it.
+  static Set<String> choices(Set<String> found) {
+    String? spelled(String name) =>
+        found.where((s) => s.toLowerCase() == name.toLowerCase()).firstOrNull;
+    return {
+      for (final name in projectStatuses) spelled(name) ?? name,
+      ...found.where((s) => s.isNotEmpty),
+      if (found.contains('')) '',
+    };
+  }
+
+  /// The preset showing exactly the visible statuses, if any.
+  String? presetAmong(Set<String> statuses) => presets.entries
+      .where((preset) => showsOnly(preset.value, statuses))
+      .firstOrNull
+      ?.key;
+
   /// Shows exactly [shown] (any capitalization) among [statuses].
   void apply(Set<String> shown, Set<String> statuses) {
     final names = {for (final name in shown) name.toLowerCase()};

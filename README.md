@@ -64,7 +64,8 @@ Polaris 只透過本機的 `gh` 做唯讀查詢，不會修改任何 Issue，也
 ### 5. 工具列
 
 - 左上角顯示目前登入的 GitHub 帳號與指派給你的 Issue 數。點帳號名稱可在 GitHub 查看你的 Issue，點頭像開啟你的 GitHub 個人頁。
-- 右上角顯示最後更新時間，按 ⟳ 或 **⌘R** 立即更新。
+- 中間的狀態按鈕顯示卡片目前看哪些狀態（例如 `RD`）。點開可以一鍵套用 **RD**（Todo、In progress）或 **QA**（In review、Backlog），也可以逐一勾選狀態，跟設定頁的 Status 同步。
+- 右上角按 ⟳ 或 **⌘R** 立即更新；外圈會隨著距離下次自動更新的時間填滿。
 
 ### 6. 設定（右下角 ⚙）
 
@@ -73,7 +74,6 @@ Polaris 只透過本機的 `gh` 做唯讀查詢，不會修改任何 Issue，也
 | Theme | 外觀：System（跟隨 macOS）、Light 或 Dark |
 | Status | 要顯示哪些狀態的 Issue。可直接按 **RD**（Todo、In progress）或 **QA**（In review、Backlog）套用預設組合 |
 | Refresh Time | 自動更新間隔：5 / 10 / 30 / 60 分鐘，或關閉。預設 10 分鐘 |
-| Countdown | 在右上角顯示距離下次更新的倒數。預設關閉，關閉時只顯示更新按鈕和進度圈 |
 | Card Height | 卡片高度 |
 | Full Page | 一頁只顯示一張卡片，用 ← / → 或觸控板滑動切換，適合掛在大螢幕上 |
 | Count | 在長條圖上顯示數字 |

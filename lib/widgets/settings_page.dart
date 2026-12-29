@@ -87,16 +87,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// Which statuses the cards show (was the toolbar filter).
   SettingsSection _statusSection(IssueMonitor monitor, StatusFilter filter) {
-    // Every project status, in GitHub's order, then any others found.
-    // A repo's own spelling ("In Progress") wins so the filter matches it.
-    final found = monitor.statuses;
-    String? spelled(String name) =>
-        found.where((s) => s.toLowerCase() == name.toLowerCase()).firstOrNull;
-    final statuses = {
-      for (final name in projectStatuses) spelled(name) ?? name,
-      ...found.where((s) => s.isNotEmpty),
-      if (found.contains('')) '',
-    };
+    final statuses = StatusFilter.choices(monitor.statuses);
     final hidden = filter.hiddenAmong(statuses);
     return SettingsSection(
       title: const Text('Status'),
@@ -191,14 +182,6 @@ class _SettingsPageState extends State<SettingsPage> {
             title: const Text('Refresh Time'),
             trailing: Text(ViewSettings.refreshLabel(value.refreshMinutes)),
             onPressed: (context) => _chooseRefresh(context, value),
-          ),
-          SettingsTile.switchTile(
-            key: const ValueKey('setting-countdown'),
-            leading: const Icon(Icons.timer_outlined),
-            title: const Text('Countdown'),
-            description: const Text('Time to the next refresh in the toolbar'),
-            initialValue: value.showCountdown,
-            onToggle: (show) => _update(value.copyWith(showCountdown: show)),
           ),
         ],
       ),
