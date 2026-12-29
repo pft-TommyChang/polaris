@@ -16,18 +16,33 @@ class MainFlutterWindow: NSWindow {
       name: "polaris/window",
       binaryMessenger: flutterViewController.engine.binaryMessenger
     ).setMethodCallHandler { call, result in
-      guard call.method == "setAppearance" else {
+      switch call.method {
+      case "setAppearance":
+        let appearance: NSAppearance?
+        switch call.arguments as? String {
+        case "light": appearance = NSAppearance(named: .aqua)
+        case "dark": appearance = NSAppearance(named: .darkAqua)
+        default: appearance = nil
+        }
+        NSApp.appearance = appearance
+        result(nil)
+      // Right-click → Card Shot: a card's PNG onto the clipboard, as an
+      // image (most apps) and as PNG data (the rest).
+      case "copyImage":
+        guard let png = call.arguments as? FlutterStandardTypedData,
+              let image = NSImage(data: png.data)
+        else {
+          result(FlutterError(code: "bad_image", message: nil, details: nil))
+          return
+        }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.writeObjects([image])
+        pasteboard.setData(png.data, forType: .png)
+        result(nil)
+      default:
         result(FlutterMethodNotImplemented)
-        return
       }
-      let appearance: NSAppearance?
-      switch call.arguments as? String {
-      case "light": appearance = NSAppearance(named: .aqua)
-      case "dark": appearance = NSAppearance(named: .darkAqua)
-      default: appearance = nil
-      }
-      NSApp.appearance = appearance
-      result(nil)
     }
 
     super.awakeFromNib()

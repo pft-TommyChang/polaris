@@ -12,3 +12,16 @@ Future<void> setNativeAppearance(ThemeMode mode) async {
     // Widget tests have no native window.
   }
 }
+
+/// Puts a PNG image on the macOS clipboard (right-click → Card Shot); false
+/// if it couldn't (e.g. in widget tests, with no native window).
+Future<bool> copyImageToClipboard(Uint8List png) async {
+  try {
+    await _channel.invokeMethod('copyImage', png);
+    return true;
+  } on MissingPluginException {
+    return false;
+  } on PlatformException {
+    return false;
+  }
+}

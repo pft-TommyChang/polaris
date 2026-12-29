@@ -1,11 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../github_issues.dart';
 import '../issue_monitor.dart';
+import '../native_window.dart';
 import '../role_teams.dart';
 import '../view_settings.dart';
 import '../watch_store.dart';
@@ -286,7 +290,28 @@ class _DashboardState extends State<Dashboard> {
 
   /// Sirius-style card context menu (native macOS menu): Clone, Layout ›,
   /// Remove.
-  void _showCardMenu(int index) {
+  /// Each card's RepaintBoundary, for Card Shot.
+  final _shotKeys = <String, GlobalKey>{};
+
+  /// Right-click → Card Shot: renders the card at the screen's resolution
+  /// and puts the PNG on the clipboard.
+  Future<void> _copyCardShot(String cardKey) async {
+    final toast = toaster(context);
+    final boundary =
+        _shotKeys[cardKey]?.currentContext?.findRenderObject()
+            as RenderRepaintBoundary?;
+    if (boundary == null) return;
+    final image = await boundary.toImage(
+      pixelRatio: View.of(context).devicePixelRatio,
+    );
+    final png = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    final copied =
+        png != null && await copyImageToClipboard(png.buffer.asUint8List());
+    toast(copied ? 'Card copied to the clipboard' : "Couldn't copy the card");
+  }
+
+  void _showCardMenu(int index, String cardKey) {
     final watch = widget.monitor.watches[index];
     final settings = widget.settings.value;
     widget.contextMenu.show([
@@ -295,6 +320,8 @@ class _DashboardState extends State<Dashboard> {
         'Clone',
         onSelected: () => _addWatch(index, watch.labels),
       ),
+      // This card as an image on the clipboard, to paste anywhere.
+      ContextMenuItem('Card Shot', onSelected: () => _copyCardShot(cardKey)),
       null,
       ContextMenuItem(
         'Layout',
@@ -343,56 +370,60 @@ class _DashboardState extends State<Dashboard> {
     };
     return GestureDetector(
       key: ValueKey(cardKey),
-      onSecondaryTap: () => _showCardMenu(index),
+      onSecondaryTap: () => _showCardMenu(index, cardKey),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
-        child: IssueCard(
-          reorderIndex: pageHeight == null ? index : null,
-          cardHeight: pageHeight ?? widget.settings.value.cardHeight,
-          animateHeight: pageHeight == null,
-          showCounts: widget.settings.value.showCounts,
-          repo: repoResult.withLabels(labelFilter),
-          allIssues: repoIssues,
-          labelFilter: labelFilter,
-          onLabelFilter: (labels) => _setLabels(index, labels),
-          onAddWatch: (labels) => _addWatch(index, labels),
-          cardedTags: {
-            for (final other in widget.monitor.watches)
-              if (other.repoKey == repoKey && other.labels?.length == 1)
-                other.labels!.single,
-          },
-          watches: [watch],
-          hiddenStatuses: hiddenStatuses,
-          collapsed: pageHeight == null && _collapsed.contains(cardKey),
-          onOpenGitHub: (url) => openGitHubLink(context, widget.github, url),
-          onCollapse: () => setState(() {
-            if (!_collapsed.remove(cardKey)) {
-              _collapsed.add(cardKey);
-            }
-          }),
-          qaMembers: _roleTeams.members(TeamRole.qa),
-          assignees: roleMembers,
-          onReassign: () => Navigator.of(context).push<void>(
-            MaterialPageRoute<void>(
-              builder: (_) => ReassignPage(
-                monitor: widget.monitor,
-                github: widget.github,
-                roleTeams: _roleTeams,
-                watch: watch,
+        // What Card Shot captures.
+        child: RepaintBoundary(
+          key: _shotKeys.putIfAbsent(cardKey, GlobalKey.new),
+          child: IssueCard(
+            reorderIndex: pageHeight == null ? index : null,
+            cardHeight: pageHeight ?? widget.settings.value.cardHeight,
+            animateHeight: pageHeight == null,
+            showCounts: widget.settings.value.showCounts,
+            repo: repoResult.withLabels(labelFilter),
+            allIssues: repoIssues,
+            labelFilter: labelFilter,
+            onLabelFilter: (labels) => _setLabels(index, labels),
+            onAddWatch: (labels) => _addWatch(index, labels),
+            cardedTags: {
+              for (final other in widget.monitor.watches)
+                if (other.repoKey == repoKey && other.labels?.length == 1)
+                  other.labels!.single,
+            },
+            watches: [watch],
+            hiddenStatuses: hiddenStatuses,
+            collapsed: pageHeight == null && _collapsed.contains(cardKey),
+            onOpenGitHub: (url) => openGitHubLink(context, widget.github, url),
+            onCollapse: () => setState(() {
+              if (!_collapsed.remove(cardKey)) {
+                _collapsed.add(cardKey);
+              }
+            }),
+            qaMembers: _roleTeams.members(TeamRole.qa),
+            assignees: roleMembers,
+            onReassign: () => Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) => ReassignPage(
+                  monitor: widget.monitor,
+                  github: widget.github,
+                  roleTeams: _roleTeams,
+                  watch: watch,
+                ),
               ),
             ),
-          ),
-          onOpenGroup: (watch, hidden) => Navigator.of(context).push<void>(
-            MaterialPageRoute<void>(
-              builder: (_) => IssueListPage(
-                monitor: widget.monitor,
-                github: widget.github,
-                watch: watch,
-                hiddenStatuses: hidden,
-                labelFilters: {repoKey: ?labelFilter},
-                // The card's role carries over, except into the unassigned
-                // list (nobody's role).
-                assignees: watch.assignee == null ? roleMembers : null,
+            onOpenGroup: (watch, hidden) => Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) => IssueListPage(
+                  monitor: widget.monitor,
+                  github: widget.github,
+                  watch: watch,
+                  hiddenStatuses: hidden,
+                  labelFilters: {repoKey: ?labelFilter},
+                  // The card's role carries over, except into the unassigned
+                  // list (nobody's role).
+                  assignees: watch.assignee == null ? roleMembers : null,
+                ),
               ),
             ),
           ),
