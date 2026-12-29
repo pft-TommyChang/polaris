@@ -58,11 +58,15 @@ class WatchStore {
     }
   }
 
-  /// Statuses the user hid (Setting → Status); null if never saved, so the
-  /// default (Todo only) applies.
+  /// Saved under a new name since the RD / QA status presets went away:
+  /// what they left in "hiddenStatuses" is ignored, so every status shows.
+  static const _hiddenStatusesKey = 'statusFilterHidden';
+
+  /// Statuses the user hid (Setting → Status); null if never saved, so
+  /// every status shows.
   Future<Set<String>?> loadHiddenStatuses() async {
     try {
-      final statuses = (await _readView())['hiddenStatuses'] as List?;
+      final statuses = (await _readView())[_hiddenStatusesKey] as List?;
       return statuses == null ? null : {for (final s in statuses) '$s'};
     } on Object {
       return null;
@@ -85,7 +89,7 @@ class WatchStore {
       _updateView('display', settings.toJson());
 
   Future<void> saveHiddenStatuses(Set<String> hidden) =>
-      _updateView('hiddenStatuses', hidden.toList()..sort());
+      _updateView(_hiddenStatusesKey, hidden.toList()..sort());
 
   Future<void> _updateView(String key, Object value) => _enqueue(
     () async => _write(_viewFile, {...await _readView(), key: value}),

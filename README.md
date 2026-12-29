@@ -25,7 +25,7 @@ Polaris 是 macOS 上的 GitHub Issue 監控器，在一個小視窗裡看各個
 
    如果公司的 organization 有 SSO，登入後還要在瀏覽器授權該 organization。
 
-Polaris 只透過本機的 `gh` 做唯讀查詢，不會修改任何 Issue，也不另外保存你的帳號密碼。
+Polaris 透過本機的 `gh` 查詢 GitHub，也不另外保存你的帳號密碼。除了你在「Re-assign」頁面按下 **Batch re-assign** 之外，不會修改任何 Issue。
 
 ## 開始使用
 
@@ -41,6 +41,7 @@ Polaris 只透過本機的 `gh` 做唯讀查詢，不會修改任何 Issue，也
 | 右上角數字 | 目前顯示的 Issue 總數 | 在 GitHub 打開同樣的查詢 |
 | 總數左邊的紅色徽章 | 尚未指派的新 Issue 數量（不受 Status 設定影響），沒有時不顯示 | 在 GitHub 查看這些 Issue |
 | 🏷 Tag 列 | 這張卡片只看哪些 Tag，`All tags` 代表全部 | 打開 Tag 清單，勾選要看的 Tag |
+| Tag 列右側 ⚠ | 要交回 QA 開單者的 In review Issue 數量，沒有時不顯示 | 打開 Re-assign 頁面（見下方） |
 | 長條圖 | 每個人負責的 Issue 數，依嚴重度分色 | 查看該成員的 Issue 清單 |
 | 底部標籤 | `S1`/`S2`/`S3`、各狀態的數量 | 查看對應的 Issue |
 | 右下 ⌃ | 收合 / 展開卡片 | |
@@ -61,22 +62,40 @@ Polaris 只透過本機的 `gh` 做唯讀查詢，不會修改任何 Issue，也
 
 從卡片標題或成員長條進入 Issue 清單時，會帶入卡片當下顯示的狀態，所以清單一開始的數量和你點的數字一樣。之後可以用上方的 **Filter** 依狀態（Status）、Tag 或負責人（People）自由組合篩選，只影響這次瀏覽，不會改到設定。點 Issue 會在瀏覽器開啟該 Issue；**Search on GitHub** 會在 GitHub 打開同樣條件的搜尋。
 
-### 5. 工具列
+### 5. 把 In review 的 Issue 交回 QA
+
+RD 修好、把狀態改成 In review 之後，QA 開的單要交回開單的 QA 驗證。卡片 Tag 列最右邊的 ⚠ 按鈕會顯示有幾筆符合下面條件，沒有時不顯示：
+
+- 狀態是 **In review**
+- 開單者是 **QA** 的成員（Setting → Teams → QA，預設 `perfect-corp/qa`，可以設定多個 team）
+- 目前的 assignee 裡**沒有** QA 的成員
+
+點按鈕會列出這些 Issue：
+
+- 每一筆都有勾選框，預設全選；可以用 All / None 一次全選或全不選，也可以點右邊的圖示在 GitHub 開啟該 Issue。
+- 按下 **Batch re-assign** 後，勾選的 Issue 會改成只指派給開單者（原本的 assignee 會被移除）。
+- 如果開單者沒有該 Repo 的權限，GitHub 無法指派給他，那一筆會顯示失敗原因並留在清單上。
+- 完成後會自動重新整理，已經交回的 Issue 會從清單消失。
+
+這是 Polaris 唯一會修改 GitHub 的功能，需要 `gh` 登入的帳號對該 Repo 有修改 Issue 的權限。讀取 QA team 成員只需要 Polaris 原本就要的 `repo` 權限，但必須是該組織的成員（外部協作者看不到組織的 team）；讀不到時，Re-assign 頁面會說明原因，卡片上也不會出現 ⚠。
+
+### 6. 工具列
 
 - 左上角顯示目前登入的 GitHub 帳號與指派給你的 Issue 數。點帳號名稱可在 GitHub 查看你的 Issue，點頭像開啟你的 GitHub 個人頁。
-- 中間的狀態按鈕顯示卡片目前看哪些狀態（例如 `RD`）。點開可以一鍵套用 **RD**（Todo、In progress）或 **QA**（In review、Backlog），也可以逐一勾選狀態，跟設定頁的 Status 同步。
+- 右上角的角色按鈕（**RD** / **QA** / **PM** / **All**）決定卡片要看誰的 Issue：選 RD 時，長條圖、總數和底部標籤只算 assignee 裡有 RD team 成員的 Issue，長條也只顯示 RD 的人；All 是全部。點一下就套用，會記住你的選擇。各角色是哪些 team 在 Setting → Teams 設定。紅色徽章（未指派）和 ⚠ 不受角色影響。
 - 右上角按 ⟳ 或 **⌘R** 立即更新；外圈會隨著距離下次自動更新的時間填滿。
 
-### 6. 設定（右下角 ⚙）
+### 7. 設定（右下角 ⚙）
 
 | 設定 | 說明 |
 | --- | --- |
 | Theme | 外觀：System（跟隨 macOS）、Light 或 Dark |
-| Status | 要顯示哪些狀態的 Issue。可直接按 **RD**（Todo、In progress）或 **QA**（In review、Backlog）套用預設組合 |
+| Status | 要顯示哪些狀態的 Issue，預設全部顯示 |
 | Refresh Time | 自動更新間隔：5 / 10 / 30 / 60 分鐘，或關閉。預設 10 分鐘 |
 | Card Height | 卡片高度 |
 | Full Page | 一頁只顯示一張卡片，用 ← / → 或觸控板滑動切換，適合掛在大螢幕上 |
 | Count | 在長條圖上顯示數字 |
+| Teams | 各角色對應的 GitHub team（格式 `organization/team`，可以多個）。預設 RD：`perfect-corp/app-ap`、`perfect-corp/app-ai`；PM：`perfect-corp/pm`；QA：`perfect-corp/qa`。工具列的角色按鈕會用到；QA 也用在 Re-assign |
 
 監控清單可以從右下角 👁 **Watches** 編輯或刪除。
 

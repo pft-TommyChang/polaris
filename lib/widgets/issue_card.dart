@@ -37,7 +37,21 @@ class IssueCard extends StatelessWidget {
     this.cardHeight = ViewSettings.defaultCardHeight,
     this.showCounts = false,
     this.animateHeight = true,
+    this.onReassign,
+    this.qaMembers,
+    this.assignees,
   });
+
+  /// The toolbar's role: only issues assigned to one of these logins
+  /// (lowercase) count on the chart, total and footer; null = everyone.
+  final Set<String>? assignees;
+
+  /// Opens the list of this card's In review issues to hand back to their
+  /// QA creators; the tag row's right end shows how many there are.
+  final VoidCallback? onReassign;
+
+  /// QA team logins (lowercase); null until loaded.
+  final Set<String>? qaMembers;
 
   /// Off for Full Page cards, whose height follows the window as it resizes.
   final bool animateHeight;
@@ -74,8 +88,17 @@ class IssueCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final repository = repo.watch.repository;
+    // Narrowed to the toolbar's role, if one is picked.
+    final roleSnapshot = switch ((repo.snapshot, assignees)) {
+      (final snapshot?, final who?) => IssueSnapshot([
+        for (final issue in snapshot.issues)
+          if (issue.assignees.any((login) => who.contains(login.toLowerCase())))
+            issue,
+      ]),
+      (final snapshot, _) => snapshot,
+    };
     final counts = <String, int>{};
-    for (final issue in repo.snapshot?.issues ?? const <GitHubIssue>[]) {
+    for (final issue in roleSnapshot?.issues ?? const <GitHubIssue>[]) {
       counts.update(
         issue.status ?? '',
         (count) => count + 1,
@@ -85,10 +108,19 @@ class IssueCard extends StatelessWidget {
     final hiddenInRepo = hiddenStatuses.intersection(counts.keys.toSet());
     final allHidden = counts.isNotEmpty && hiddenInRepo.length == counts.length;
     final visibleIssues =
-        repo.snapshot?.withoutStatuses(hiddenInRepo).issues ??
+        roleSnapshot?.withoutStatuses(hiddenInRepo).issues ??
         const <GitHubIssue>[];
     // Unassigned issues wait for someone to pick them up, so they count
-    // whatever the Status setting hides (e.g. Backlog under the RD preset).
+    // whatever the Status setting hides or the toolbar's role.
+    // In review issues to hand back to their QA creator (re-assign button);
+    // none until the QA team is known.
+    final reassignCount = switch (qaMembers) {
+      null => 0,
+      final qa =>
+        (repo.snapshot?.issues ?? const <GitHubIssue>[])
+            .where((issue) => issue.awaitsQaCreator(qa))
+            .length,
+    };
     final newCount = (repo.snapshot?.issues ?? const <GitHubIssue>[])
         .where((issue) => issue.assignees.isEmpty)
         .length;
@@ -103,6 +135,18 @@ class IssueCard extends StatelessWidget {
     // Every GitHub link from this card keeps the card's tags, so GitHub
     // shows the same issues the card counts.
     void openGitHub(Uri url) => onOpenGitHub(withLabelQuery(url, labelFilter));
+    // The toolbar's role in GitHub's terms: its people on this card's issues
+    // (GitHub can't search by team), so the total and the footer tags open
+    // the same issues they count.
+    final rolePeople = assignees == null
+        ? null
+        : {
+            for (final issue in roleSnapshot?.issues ?? const <GitHubIssue>[])
+              for (final login in issue.assignees)
+                if (assignees!.contains(login.toLowerCase())) login,
+          };
+    void openRoleGitHub(Uri url) =>
+        openGitHub(withAssigneesQuery(url, rolePeople));
     Uri severityUrl(String severity) {
       final url = IssueWatch(repository).urlWithoutStatuses(hiddenInRepo);
       return url.replace(
@@ -118,11 +162,16 @@ class IssueCard extends StatelessWidget {
     final cardBackground = dark ? const Color(0xff212121) : Colors.white;
     final headerBackground = dark ? Colors.black54 : const Color(0xffdce7f3);
     final footerBackground = dark ? Colors.black54 : const Color(0xffedf2f8);
-    final visible = (allHidden ? <WatchedIssues>[] : _chartGroups(hiddenInRepo))
-      ..sort((a, b) {
-        final byCount = (b.count ?? -1).compareTo(a.count ?? -1);
-        return byCount == 0 ? a.watch.name.compareTo(b.watch.name) : byCount;
-      });
+    final visible =
+        (allHidden
+              ? <WatchedIssues>[]
+              : _chartGroups(roleSnapshot, hiddenInRepo))
+          ..sort((a, b) {
+            final byCount = (b.count ?? -1).compareTo(a.count ?? -1);
+            return byCount == 0
+                ? a.watch.name.compareTo(b.watch.name)
+                : byCount;
+          });
     final maxCount = visible.fold(
       5,
       (int max, group) => math.max(max, group.count ?? 0),
@@ -214,7 +263,7 @@ class IssueCard extends StatelessWidget {
                     KeyedSubtree(
                       key: const ValueKey('card-count'),
                       child: InkWell(
-                        onTap: () => openGitHub(
+                        onTap: () => openRoleGitHub(
                           repo.watch.urlWithoutStatuses(hiddenInRepo),
                         ),
                         child: Padding(
@@ -287,7 +336,14 @@ class IssueCard extends StatelessWidget {
                           dark: dark,
                         ),
                       ),
-                      const SizedBox(width: 12),
+                      // Only when something is waiting to go back.
+                      if ((onReassign, reassignCount) case (
+                        final onReassign?,
+                        > 0,
+                      ))
+                        _ReassignButton(count: reassignCount, onTap: onReassign)
+                      else
+                        const SizedBox(width: 12),
                     ],
                   ),
                 ),
@@ -378,7 +434,7 @@ class IssueCard extends StatelessWidget {
                                       tooltip:
                                           'Open $severity issues on GitHub',
                                       onTap: () =>
-                                          openGitHub(severityUrl(severity)),
+                                          openRoleGitHub(severityUrl(severity)),
                                     ),
                                 for (final entry in counts.entries)
                                   _Tag(
@@ -387,7 +443,7 @@ class IssueCard extends StatelessWidget {
                                     color: entry.key.colorFor(context),
                                     tooltip:
                                         'Open ${entry.key.statusLabel} on GitHub',
-                                    onTap: () => openGitHub(
+                                    onTap: () => openRoleGitHub(
                                       IssueWatch(
                                         repository,
                                         null,
@@ -425,8 +481,8 @@ class IssueCard extends StatelessWidget {
     );
   }
 
-  List<WatchedIssues> _chartGroups(Set<String> hidden) {
-    final snapshot = repo.snapshot?.withoutStatuses(hidden);
+  List<WatchedIssues> _chartGroups(IssueSnapshot? issues, Set<String> hidden) {
+    final snapshot = issues?.withoutStatuses(hidden);
     if (watches.every((watch) => watch.hasFilters)) {
       return [
         for (final watch in watches)
@@ -442,6 +498,11 @@ class IssueCard extends StatelessWidget {
     final members = <String, List<GitHubIssue>>{};
     for (final issue in snapshot?.issues ?? const <GitHubIssue>[]) {
       for (final assignee in issue.assignees) {
+        // With a role picked, bars only for that role's people.
+        if (assignees case final who?
+            when !who.contains(assignee.toLowerCase())) {
+          continue;
+        }
         (members[assignee] ??= []).add(issue);
       }
     }
@@ -723,6 +784,50 @@ class _NewIssuesBadge extends StatelessWidget {
                   ),
                 ),
               ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The tag row's right end: re-assign In review issues to their QA creators,
+/// with how many are waiting (shown only when some are). Its own tap, not
+/// the tag list's.
+class _ReassignButton extends StatelessWidget {
+  const _ReassignButton({required this.count, required this.onTap});
+
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.onSurface;
+    return Tooltip(
+      message:
+          'Re-assign ${plural(count, 'In review issue')} to their QA creators',
+      child: InkWell(
+        key: const ValueKey('reassign'),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 0, 12, 0),
+          child: SizedBox(
+            height: _tagRowHeight,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.warning_amber_outlined, size: 14, color: color),
+                const SizedBox(width: 3),
+                Text(
+                  '$count',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: color,
+                  ),
+                ),
+              ],
             ),
           ),
         ),

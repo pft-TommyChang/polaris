@@ -18,6 +18,7 @@ class IssueListPage extends StatefulWidget {
     required IssueWatch watch,
     this.hiddenStatuses = const {},
     this.labelFilters = const {},
+    this.assignees,
   }) : watches = [watch];
 
   /// Every open issue across [watches], grouped under a header per repo.
@@ -28,6 +29,7 @@ class IssueListPage extends StatefulWidget {
     required this.watches,
     this.hiddenStatuses = const {},
     this.labelFilters = const {},
+    this.assignees,
   });
 
   final IssueMonitor monitor;
@@ -40,6 +42,11 @@ class IssueListPage extends StatefulWidget {
 
   /// Checked labels per repo key, from each card's label filter.
   final Map<String, Set<String>> labelFilters;
+
+  /// The toolbar's role where the page was opened from (lowercase logins):
+  /// the People row starts on that role's people, so the page first shows
+  /// as many issues as the card counted. Null = everyone.
+  final Set<String>? assignees;
 
   @override
   State<IssueListPage> createState() => _IssueListPageState();
@@ -63,8 +70,9 @@ class _IssueListPageState extends State<IssueListPage> {
   Set<String>? _tags;
 
   /// The page's People row: selected assignee logins (`''` = unassigned);
-  /// `null` = everyone.
+  /// `null` = everyone. Starts on the opener's role, once issues load.
   Set<String>? _people;
+  bool _peopleSeeded = false;
 
   /// Repos whose issues are folded away on the all-repos page.
   final _collapsedRepos = <String>{};
@@ -165,7 +173,10 @@ class _IssueListPageState extends State<IssueListPage> {
   }
 
   /// GitHub search for the page; spans every repo when there are several.
-  Uri get _searchUrl {
+  /// The People row narrows any search to its people.
+  Uri get _searchUrl => withAssigneesQuery(_searchUrlForAll, _people);
+
+  Uri get _searchUrlForAll {
     if (watches.length == 1) {
       final watch = watches.single;
       return withLabelQuery(
@@ -203,6 +214,18 @@ class _IssueListPageState extends State<IssueListPage> {
                 ?.withLabels(labelFilters[group.watch.repoKey])
                 .issues,
         ];
+        // The opener's role, as the People row's first choice: its people
+        // on these issues (the card's bars).
+        if (!_peopleSeeded && loaded) {
+          _peopleSeeded = true;
+          if (widget.assignees case final who?) {
+            _people = {
+              for (final issue in everyStatusIssues)
+                for (final login in issue.assignees)
+                  if (who.contains(login.toLowerCase())) login,
+            };
+          }
+        }
         final statusOptions = _statusOptions(everyStatusIssues);
         final statusValues = {for (final o in statusOptions) o.value};
         final shownStatuses = statusValues.difference(hiddenStatuses);

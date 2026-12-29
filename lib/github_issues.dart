@@ -160,6 +160,31 @@ Uri withLabelQuery(Uri url, Set<String>? labels) {
   );
 }
 
+/// [url]'s search narrowed to issues assigned to any of [logins], in
+/// GitHub's advanced search syntax: `(assignee:a OR assignee:b)`; `''`
+/// means unassigned (`no:assignee`). Null leaves [url] as it is.
+Uri withAssigneesQuery(Uri url, Iterable<String>? logins) {
+  if (logins == null) return url;
+  // Logins are case-insensitive: one term per person, however spelled.
+  final byName = <String, String>{};
+  for (final login in logins) {
+    byName.putIfAbsent(login.toLowerCase(), () => login);
+  }
+  final sorted = byName.values.toList()
+    ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  final terms = sorted.isEmpty
+      // Nobody from the role on these issues: a search that finds none,
+      // like the card's 0.
+      ? 'no:assignee assignee:@me'
+      : '(${sorted.map((login) => login.isEmpty ? 'no:assignee' : 'assignee:$login').join(' OR ')})';
+  return url.replace(
+    queryParameters: {
+      ...url.queryParameters,
+      'q': '${url.queryParameters['q'] ?? ''} $terms'.trim(),
+    },
+  );
+}
+
 typedef GitHubUser = ({String login, String? avatarUrl});
 
 /// A repo label: name and GitHub hex color (no `#`).
@@ -207,6 +232,17 @@ class GitHubIssue {
   final List<String> assignees;
   final Map<String, String> assigneeAvatars;
   final String? status;
+
+  /// In review, opened by someone in [qa] (lowercase logins), but with
+  /// nobody from [qa] assigned: ready to hand back to its QA creator to
+  /// verify (the card's re-assign list).
+  bool awaitsQaCreator(Set<String> qa) {
+    final creator = author?.toLowerCase();
+    return status?.toLowerCase() == 'in review' &&
+        creator != null &&
+        qa.contains(creator) &&
+        !assignees.any((login) => qa.contains(login.toLowerCase()));
+  }
 
   /// Severity from the `S1`/`S2` labels; anything else counts as `S3`.
   String get severity {
@@ -520,6 +556,47 @@ class GitHubIssues {
     }
   }
 
+  /// Members of a GitHub team given as "org/team-slug", lowercase logins.
+  Future<Set<String>> teamMembers(String team) {
+    final match = RegExp(
+      r'^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)$',
+    ).firstMatch(team.trim());
+    if (match == null) {
+      return Future.error(
+        GitHubFailure(
+          'Enter the team as organization/team, e.g. perfect-corp/qa.',
+          summary: 'Invalid team "$team"',
+        ),
+      );
+    }
+    return _api(
+      'orgs/${match.group(1)}/teams/${match.group(2)}/members',
+      (pages) => {
+        for (final page in pages as List)
+          for (final user in page as List)
+            (user['login'] as String).toLowerCase(),
+      },
+      paginate: true,
+      fields: {'per_page': '100'},
+    );
+  }
+
+  /// Makes [logins] the issue's only assignees; returns who GitHub actually
+  /// assigned (it silently drops logins that can't be assigned, such as
+  /// people without access to the repo).
+  Future<List<String>> setAssignees(
+    String repository,
+    int number,
+    List<String> logins,
+  ) => _api(
+    'repos/$repository/issues/$number',
+    (json) => [
+      for (final user in json['assignees'] as List) user['login'] as String,
+    ],
+    method: 'PATCH',
+    arrays: {'assignees': logins},
+  );
+
   Future<IssueSnapshot> openIssues(String repository) => _api(
     'repos/$repository/issues',
     (items) => IssueSnapshot.fromRepository(items as Iterable<dynamic>),
@@ -546,7 +623,11 @@ class GitHubIssues {
   Future<T> _api<T>(
     String endpoint,
     T Function(dynamic) parse, {
+    String method = 'GET',
     Map<String, String> fields = const {},
+
+    /// Array fields, sent as `key[]=value` for each value.
+    Map<String, List<String>> arrays = const {},
     bool paginate = false,
     String? apiVersion,
     String? jq,
@@ -562,7 +643,7 @@ class GitHubIssues {
           '--hostname',
           'github.com',
           '--method',
-          'GET',
+          method,
           if (paginate) '--paginate',
           if (paginate && jq == null) '--slurp',
           if (jq != null) ...['--jq', jq],
@@ -575,6 +656,8 @@ class GitHubIssues {
             '-f',
             '${field.key}=${field.value}',
           ],
+          for (final MapEntry(:key, :value) in arrays.entries)
+            for (final item in value) ...['-f', '$key[]=$item'],
         ],
         environment: const {'GH_PROMPT_DISABLED': '1'},
       );

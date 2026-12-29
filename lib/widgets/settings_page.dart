@@ -85,6 +85,18 @@ class _SettingsPageState extends State<SettingsPage> {
     if (mode != null) _update(value.copyWith(themeMode: mode));
   }
 
+  Future<void> _editTeams(
+    BuildContext context,
+    ViewSettings value,
+    TeamRole role,
+  ) async {
+    final teams = await showDialog<List<String>>(
+      context: context,
+      builder: (_) => _TeamsDialog(role: role, teams: value.teamsFor(role)),
+    );
+    if (teams != null) _update(value.withTeams(role, teams));
+  }
+
   /// Which statuses the cards show (was the toolbar filter).
   SettingsSection _statusSection(IssueMonitor monitor, StatusFilter filter) {
     final statuses = StatusFilter.choices(monitor.statuses);
@@ -111,27 +123,6 @@ class _SettingsPageState extends State<SettingsPage> {
             initialValue: !hidden.contains(status),
             onToggle: (_) => filter.toggle(status, statuses),
           ),
-        // One tap to each team's usual statuses; the current one is filled.
-        SettingsTile(
-          key: const ValueKey('setting-status-presets'),
-          leading: const Icon(Icons.groups_outlined),
-          title: const Text('Preset'),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final MapEntry(key: team, value: shown)
-                  in StatusFilter.presets.entries) ...[
-                const SizedBox(width: 6),
-                _PresetButton(
-                  key: ValueKey('status-preset-$team'),
-                  label: team,
-                  selected: filter.showsOnly(shown, statuses),
-                  onPressed: () => filter.apply(shown, statuses),
-                ),
-              ],
-            ],
-          ),
-        ),
       ],
     );
   }
@@ -240,6 +231,32 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       ),
       SettingsSection(
+        title: const Text('Teams'),
+        tiles: [
+          for (final role in TeamRole.values)
+            SettingsTile(
+              key: ValueKey('setting-teams-${role.name}'),
+              leading: const Icon(Icons.groups_outlined),
+              // Teams listed under the name, inside the title: a tile's
+              // description isn't clickable, and several teams don't fit
+              // beside the name.
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(role.label),
+                  Text(
+                    value.teamsFor(role).join('\n'),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+              onPressed: (context) => _editTeams(context, value, role),
+            ),
+        ],
+      ),
+      SettingsSection(
         title: const Text('About'),
         tiles: [
           SettingsTile(
@@ -257,34 +274,147 @@ class _SettingsPageState extends State<SettingsPage> {
   );
 }
 
-/// RD / QA preset: filled while its statuses are exactly the shown ones.
-class _PresetButton extends StatelessWidget {
-  const _PresetButton({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onPressed,
-  });
+/// Edits one role's teams in Setting → Teams: one row per team with a
+/// remove button, and a field to add more. Pops with the teams, or nothing
+/// on Cancel.
+class _TeamsDialog extends StatefulWidget {
+  const _TeamsDialog({required this.role, required this.teams});
 
-  final String label;
-  final bool selected;
-  final VoidCallback onPressed;
+  final TeamRole role;
+  final List<String> teams;
+
+  @override
+  State<_TeamsDialog> createState() => _TeamsDialogState();
+}
+
+class _TeamsDialogState extends State<_TeamsDialog> {
+  late final _teams = [...widget.teams];
+  final _field = TextEditingController();
+  final _focus = FocusNode();
+  String? _error;
+
+  static final _format = RegExp(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$');
+
+  @override
+  void dispose() {
+    _field.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  /// Adds what's typed (several at once work too); false if it isn't
+  /// "organization/team".
+  bool _add() {
+    final typed = TeamRole.parse(_field.text);
+    if (typed.isEmpty) return true;
+    final bad = typed.where((team) => !_format.hasMatch(team)).firstOrNull;
+    if (bad != null) {
+      setState(() => _error = '"$bad" isn\'t organization/team');
+      return false;
+    }
+    setState(() {
+      for (final team in typed) {
+        if (!_teams.contains(team)) _teams.add(team);
+      }
+      _field.clear();
+      _error = null;
+    });
+    _focus.requestFocus();
+    return true;
+  }
+
+  void _save() {
+    // Something typed but not added yet counts too.
+    if (_add()) Navigator.pop(context, [..._teams]);
+  }
 
   @override
   Widget build(BuildContext context) {
-    const style = ButtonStyle(
-      visualDensity: VisualDensity.compact,
-      minimumSize: WidgetStatePropertyAll(Size(56, 30)),
-      padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 12)),
+    final scheme = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: Text('${widget.role.label} teams'),
+      // Sized by its content, so it fits Polaris' narrow window.
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_teams.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                'No teams: saving uses the defaults',
+                style: TextStyle(color: scheme.onSurfaceVariant),
+              ),
+            ),
+          for (final team in _teams)
+            Container(
+              key: ValueKey('teams-row-$team'),
+              margin: const EdgeInsets.only(bottom: 6),
+              padding: const EdgeInsets.only(left: 12),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.groups_outlined, size: 16, color: scheme.primary),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(team, overflow: TextOverflow.ellipsis)),
+                  IconButton(
+                    key: ValueKey('teams-remove-$team'),
+                    tooltip: 'Remove',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.close, size: 16),
+                    onPressed: () => setState(() => _teams.remove(team)),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 4),
+          TextField(
+            key: const ValueKey('teams-field'),
+            controller: _field,
+            focusNode: _focus,
+            autofocus: true,
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: 'organization/team',
+              errorText: _error,
+              suffixIcon: IconButton(
+                key: const ValueKey('teams-add'),
+                tooltip: 'Add team',
+                icon: const Icon(Icons.add),
+                onPressed: _add,
+              ),
+            ),
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
+            onSubmitted: (_) => _add(),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => setState(() {
+            _teams
+              ..clear()
+              ..addAll(widget.role.defaultTeams);
+            _field.clear();
+            _error = null;
+          }),
+          child: const Text('Default'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const ValueKey('teams-save'),
+          onPressed: _save,
+          child: const Text('Save'),
+        ),
+      ],
     );
-    final child = Text(label);
-    return selected
-        ? FilledButton.icon(
-            style: style,
-            onPressed: onPressed,
-            icon: const Icon(Icons.check, size: 16),
-            label: child,
-          )
-        : OutlinedButton(style: style, onPressed: onPressed, child: child);
   }
 }

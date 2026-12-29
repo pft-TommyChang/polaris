@@ -54,18 +54,9 @@ const projectStatuses = [
 ];
 
 /// Which statuses the cards show (Setting → Status). Until the user picks,
-/// only [defaultStatuses] are shown (or everything, if no issue has them).
+/// every status is shown.
 class StatusFilter extends ChangeNotifier {
   StatusFilter(this._hidden, {required this.onChanged});
-
-  /// Setting → Status one-tap choices: what each team works on.
-  static const presets = {
-    'RD': {'Todo', 'In progress'},
-    'QA': {'In review', 'Backlog'},
-  };
-
-  /// The RD preset.
-  static const defaultStatuses = {'Todo', 'In progress'};
 
   /// The statuses to offer, from those [found] on issues: every project
   /// status in GitHub's order, then any others, "no status" (`''`) last.
@@ -80,33 +71,6 @@ class StatusFilter extends ChangeNotifier {
     };
   }
 
-  /// The preset showing exactly the visible statuses, if any.
-  String? presetAmong(Set<String> statuses) => presets.entries
-      .where((preset) => showsOnly(preset.value, statuses))
-      .firstOrNull
-      ?.key;
-
-  /// Shows exactly [shown] (any capitalization) among [statuses].
-  void apply(Set<String> shown, Set<String> statuses) {
-    final names = {for (final name in shown) name.toLowerCase()};
-    _hidden = {
-      for (final status in statuses)
-        if (!names.contains(status.toLowerCase())) status,
-    };
-    notifyListeners();
-    onChanged({..._hidden!});
-  }
-
-  /// Whether exactly [shown] is visible among [statuses].
-  bool showsOnly(Set<String> shown, Set<String> statuses) {
-    final names = {for (final name in shown) name.toLowerCase()};
-    final hidden = hiddenAmong(statuses);
-    return statuses.every(
-      (status) =>
-          names.contains(status.toLowerCase()) != hidden.contains(status),
-    );
-  }
-
   /// Hidden statuses as saved; null = never chosen.
   Set<String>? _hidden;
 
@@ -115,10 +79,7 @@ class StatusFilter extends ChangeNotifier {
 
   /// The hidden ones among [statuses].
   Set<String> hiddenAmong(Set<String> statuses) =>
-      _hidden?.intersection(statuses) ??
-      (statuses.any(defaultStatuses.contains)
-          ? statuses.difference(defaultStatuses)
-          : <String>{});
+      _hidden?.intersection(statuses) ?? <String>{};
 
   void toggle(String status, Set<String> statuses) {
     final hidden = {..._hidden ?? hiddenAmong(statuses)};

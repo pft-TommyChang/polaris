@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../github_issues.dart';
 import '../issue_monitor.dart';
+import '../role_teams.dart';
 import '../view_settings.dart';
 import '../watch_store.dart';
 import 'account_chip.dart';
@@ -15,8 +16,9 @@ import 'github_link.dart';
 import 'issue_card.dart';
 import 'issue_list_page.dart';
 import 'refresh_control.dart';
+import 'reassign_page.dart';
 import 'settings_page.dart';
-import 'status_filter_button.dart';
+import 'role_filter_button.dart';
 import 'status_style.dart';
 import 'toast.dart';
 import 'watches_page.dart';
@@ -37,7 +39,7 @@ class Dashboard extends StatefulWidget {
   final GitHubIssues github;
   final WatchStore store;
 
-  /// Saved hidden statuses; null = never chosen (show Todo only).
+  /// Saved hidden statuses; null = never chosen (every status shows).
   final Set<String>? hiddenStatuses;
   final ValueNotifier<ViewSettings> settings;
 
@@ -61,6 +63,10 @@ class _DashboardState extends State<Dashboard> {
   /// The gh account shown in the toolbar.
   late Future<GitHubUser> _account = _loadAccount();
 
+  /// Each role's team members: the toolbar's role filter and the cards'
+  /// re-assign buttons.
+  late final _roleTeams = RoleTeams(widget.github)..use(widget.settings.value);
+
   /// Errors show in the toolbar pill; never reported as unhandled even if
   /// a newer check replaces this one before it's shown.
   Future<GitHubUser> _loadAccount() => loadAccount(widget.github)..ignore();
@@ -76,13 +82,19 @@ class _DashboardState extends State<Dashboard> {
     super.initState();
     widget.monitor.addListener(_watchSignIn);
     _watchSignIn();
+    widget.settings.addListener(_useRoleTeams);
   }
+
+  /// Setting → Teams changed: load the changed roles' members.
+  void _useRoleTeams() => _roleTeams.use(widget.settings.value);
 
   @override
   void dispose() {
     widget.monitor.removeListener(_watchSignIn);
+    widget.settings.removeListener(_useRoleTeams);
     _signInCheck?.cancel();
     _statusFilter.dispose();
+    _roleTeams.dispose();
     super.dispose();
   }
 
@@ -292,6 +304,11 @@ class _DashboardState extends State<Dashboard> {
     final labelFilter = watch.labels;
     final repoResult = widget.monitor.resultFor(watch);
     final repoIssues = repoResult.snapshot?.issues ?? const <GitHubIssue>[];
+    // The toolbar's role (null = All, or its teams not readable).
+    final roleMembers = switch (widget.settings.value.role) {
+      null => null,
+      final role => _roleTeams.members(role),
+    };
     return GestureDetector(
       key: ValueKey(cardKey),
       onSecondaryTap: () => _showCardMenu(index),
@@ -321,6 +338,18 @@ class _DashboardState extends State<Dashboard> {
               _collapsed.add(cardKey);
             }
           }),
+          qaMembers: _roleTeams.members(TeamRole.qa),
+          assignees: roleMembers,
+          onReassign: () => Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => ReassignPage(
+                monitor: widget.monitor,
+                github: widget.github,
+                roleTeams: _roleTeams,
+                watch: watch,
+              ),
+            ),
+          ),
           onOpenGroup: (watch, hidden) => Navigator.of(context).push<void>(
             MaterialPageRoute<void>(
               builder: (_) => IssueListPage(
@@ -329,6 +358,9 @@ class _DashboardState extends State<Dashboard> {
                 watch: watch,
                 hiddenStatuses: hidden,
                 labelFilters: {repoKey: ?labelFilter},
+                // The card's role carries over, except into the unassigned
+                // list (nobody's role).
+                assignees: watch.assignee == null ? roleMembers : null,
               ),
             ),
           ),
@@ -403,6 +435,7 @@ class _DashboardState extends State<Dashboard> {
             monitor,
             widget.settings,
             _statusFilter,
+            _roleTeams,
           ]),
           builder: (context, _) {
             final repositories = monitor.repositories;
@@ -487,14 +520,19 @@ class _DashboardState extends State<Dashboard> {
                               ),
                             ),
                           ),
-                          // Which statuses the cards show, with the RD / QA
-                          // presets (same as Setting → Status). The account
-                          // keeps the rest of the width.
+                          // Whose issues the cards count: RD / QA / PM / All
+                          // (Setting → Teams). The account keeps the rest of
+                          // the width.
                           const SizedBox(width: 6),
                           Flexible(
-                            child: StatusFilterButton(
-                              monitor: monitor,
-                              filter: _statusFilter,
+                            // Right-aligned in its slot, so spare width goes
+                            // before it and the two buttons hug the right.
+                            child: Align(
+                              alignment: Alignment.centerRight,
+                              child: RoleFilterButton(
+                                settings: widget.settings,
+                                roleTeams: _roleTeams,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 8),

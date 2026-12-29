@@ -1,4 +1,26 @@
+import 'package:flutter/foundation.dart' show listEquals, mapEquals;
 import 'package:flutter/material.dart' show ThemeMode;
+
+/// Who's who on GitHub (Setting → Teams): each role is one or more teams,
+/// given as "org/team-slug".
+enum TeamRole {
+  rd('RD', ['perfect-corp/app-ap', 'perfect-corp/app-ai']),
+  pm('PM', ['perfect-corp/pm']),
+  qa('QA', ['perfect-corp/qa']);
+
+  const TeamRole(this.label, this.defaultTeams);
+
+  final String label;
+  final List<String> defaultTeams;
+
+  /// Teams from free text: separated by commas, spaces or new lines.
+  static List<String> parse(String text) => [
+    ...{
+      for (final team in text.split(RegExp(r'[\s,]+')))
+        if (team.isNotEmpty) team,
+    },
+  ];
+}
 
 /// Display preferences from the Settings page, saved in `view.json`.
 class ViewSettings {
@@ -8,6 +30,8 @@ class ViewSettings {
     this.showCounts = false,
     this.fullPage = false,
     this.themeMode = ThemeMode.system,
+    this.teams = const {},
+    this.role,
   });
 
   factory ViewSettings.fromJson(Map<String, dynamic> json) => ViewSettings(
@@ -22,7 +46,26 @@ class ViewSettings {
     showCounts: json['showCounts'] == true,
     fullPage: json['fullPage'] == true,
     themeMode: ThemeMode.values.asNameMap()[json['theme']] ?? ThemeMode.system,
+    teams: {for (final role in TeamRole.values) role: ?_savedTeams(json, role)},
+    role: TeamRole.values.asNameMap()[json['role']],
   );
+
+  /// [role]'s saved teams, or null to use its defaults.
+  static List<String>? _savedTeams(Map<String, dynamic> json, TeamRole role) {
+    final teams = switch (json['teams']?[role.name]) {
+      final List<dynamic> list => [
+        for (final team in list)
+          if (team is String && team.trim().isNotEmpty) team.trim(),
+      ],
+      // Saved before roles existed: a single QA team.
+      _ when role == TeamRole.qa => switch (json['qaTeam']) {
+        final String team => TeamRole.parse(team),
+        _ => const <String>[],
+      },
+      _ => const <String>[],
+    };
+    return teams.isEmpty || listEquals(teams, role.defaultTeams) ? null : teams;
+  }
 
   /// Auto-refresh choices in minutes; 0 turns auto-refresh off.
   static const refreshChoices = [5, 10, 30, 60, 0];
@@ -53,6 +96,17 @@ class ViewSettings {
   /// Light, dark, or following macOS (Settings → Appearance).
   final ThemeMode themeMode;
 
+  /// Teams per role, only where they differ from the defaults; read them
+  /// through [teamsFor].
+  final Map<TeamRole, List<String>> teams;
+
+  /// The toolbar's role filter: cards count issues assigned to someone in
+  /// this role's teams; null shows everyone (All).
+  final TeamRole? role;
+
+  /// [role]'s teams: as set in Setting → Teams, or its defaults.
+  List<String> teamsFor(TeamRole role) => teams[role] ?? role.defaultTeams;
+
   static String themeLabel(ThemeMode mode) => switch (mode) {
     ThemeMode.system => 'System',
     ThemeMode.light => 'Light',
@@ -72,12 +126,27 @@ class ViewSettings {
     bool? showCounts,
     bool? fullPage,
     ThemeMode? themeMode,
+    Map<TeamRole, List<String>>? teams,
+    TeamRole? Function()? role,
   }) => ViewSettings(
     refreshMinutes: refreshMinutes ?? this.refreshMinutes,
     cardHeight: cardHeight ?? this.cardHeight,
     showCounts: showCounts ?? this.showCounts,
     fullPage: fullPage ?? this.fullPage,
     themeMode: themeMode ?? this.themeMode,
+    teams: teams ?? this.teams,
+    role: role == null ? this.role : role(),
+  );
+
+  /// Sets [role]'s teams; the defaults (or nothing) clear the override.
+  ViewSettings withTeams(TeamRole role, List<String> list) => copyWith(
+    teams: {
+      for (final other in TeamRole.values)
+        if (other == role
+            ? list.isNotEmpty && !listEquals(list, role.defaultTeams)
+            : teams.containsKey(other))
+          other: other == role ? list : teams[other]!,
+    },
   );
 
   Map<String, Object> toJson() => {
@@ -86,6 +155,10 @@ class ViewSettings {
     'showCounts': showCounts,
     'fullPage': fullPage,
     'theme': themeMode.name,
+    'teams': {
+      for (final MapEntry(:key, :value) in teams.entries) key.name: value,
+    },
+    'role': ?role?.name,
   };
 
   @override
@@ -95,9 +168,25 @@ class ViewSettings {
       other.cardHeight == cardHeight &&
       other.showCounts == showCounts &&
       other.fullPage == fullPage &&
-      other.themeMode == themeMode;
+      other.themeMode == themeMode &&
+      mapEquals(_teamsKey, other._teamsKey) &&
+      other.role == role;
+
+  /// [teams] in a form that compares by value.
+  Map<TeamRole, String> get _teamsKey => {
+    for (final MapEntry(:key, :value) in teams.entries) key: value.join(','),
+  };
 
   @override
-  int get hashCode =>
-      Object.hash(refreshMinutes, cardHeight, showCounts, fullPage, themeMode);
+  int get hashCode => Object.hash(
+    refreshMinutes,
+    cardHeight,
+    showCounts,
+    fullPage,
+    themeMode,
+    Object.hashAllUnordered(
+      _teamsKey.entries.map((e) => '${e.key}=${e.value}'),
+    ),
+    role,
+  );
 }

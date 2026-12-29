@@ -52,7 +52,7 @@ class PolarisApp extends StatefulWidget {
   final WatchStore store;
   final IssueMonitor monitor;
 
-  /// Saved hidden statuses; null = never chosen (show Todo only).
+  /// Saved hidden statuses; null = never chosen (every status shows).
   final Set<String>? hiddenStatuses;
 
   /// Settings page choices as loaded at launch.

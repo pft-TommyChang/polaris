@@ -66,17 +66,48 @@ void main() {
     final file = File('${directory.path}/watches.json');
 
     expect(await WatchStore(file).loadViewSettings(), const ViewSettings());
+    // Role defaults.
+    const defaults = ViewSettings();
+    expect(defaults.teamsFor(TeamRole.rd), [
+      'perfect-corp/app-ap',
+      'perfect-corp/app-ai',
+    ]);
+    expect(defaults.teamsFor(TeamRole.pm), ['perfect-corp/pm']);
+    expect(defaults.teamsFor(TeamRole.qa), ['perfect-corp/qa']);
     await WatchStore(file).saveHiddenStatuses({'Backlog'});
-    const chosen = ViewSettings(
+    final chosen = const ViewSettings(
       refreshMinutes: 0,
       cardHeight: 300,
       showCounts: true,
       themeMode: ThemeMode.dark,
-    );
+    ).withTeams(TeamRole.qa, ['example/testers', 'example/more']);
     await WatchStore(file).saveViewSettings(chosen);
 
-    expect(await WatchStore(file).loadViewSettings(), chosen);
+    final loaded = await WatchStore(file).loadViewSettings();
+    expect(loaded, chosen);
+    expect(loaded.teamsFor(TeamRole.qa), ['example/testers', 'example/more']);
+    expect(loaded.teamsFor(TeamRole.rd), TeamRole.rd.defaultTeams);
     expect(chosen.refreshInterval, isNull);
     expect(await WatchStore(file).loadHiddenStatuses(), {'Backlog'});
+  });
+
+  test('Teams: parsing, defaults and the single QA team saved before', () {
+    expect(TeamRole.parse(' a/b,c/d\n\ne/f  a/b '), ['a/b', 'c/d', 'e/f']);
+    // Setting a role back to its defaults (or to nothing) clears it.
+    const settings = ViewSettings();
+    expect(settings.withTeams(TeamRole.pm, ['x/y']).teams, {
+      TeamRole.pm: ['x/y'],
+    });
+    expect(
+      settings.withTeams(TeamRole.pm, ['x/y']).withTeams(TeamRole.pm, [
+        'perfect-corp/pm',
+      ]).teams,
+      isEmpty,
+    );
+    expect(settings.withTeams(TeamRole.pm, []).teams, isEmpty);
+    // view.json from before roles: "qaTeam" becomes the QA list.
+    final legacy = ViewSettings.fromJson({'qaTeam': 'example/testers'});
+    expect(legacy.teamsFor(TeamRole.qa), ['example/testers']);
+    expect(legacy.teamsFor(TeamRole.pm), ['perfect-corp/pm']);
   });
 }

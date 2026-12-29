@@ -340,9 +340,7 @@ void main() {
     expect(find.text('BobHuang'), findsNothing);
   });
 
-  testWidgets('shows Todo and In progress until a status filter is saved', (
-    tester,
-  ) async {
+  testWidgets('shows every status until one is turned off', (tester) async {
     final store = _MemoryStore();
     final monitor = IssueMonitor(
       watches: [const IssueWatch(defaultRepository)],
@@ -362,19 +360,20 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('AliceChen'), findsOneWidget);
-    expect(find.text('DanWu'), findsOneWidget);
-    expect(find.text('BobHuang'), findsNothing);
-    expect(find.text('CarolLin'), findsNothing);
+    // Never chosen: everyone's issues, whatever their status.
+    for (final name in ['AliceChen', 'BobHuang', 'CarolLin', 'DanWu']) {
+      expect(find.text(name), findsOneWidget, reason: name);
+    }
 
-    // Setting → Status: turning Review on keeps the others as they were.
+    // Setting → Status: every switch on; turning In review off hides it.
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
     expect(find.text('Status'), findsOneWidget);
-    // Every project status is listed, even with no issues.
+    // Every project status is listed, even with no issues; no presets.
     for (final status in projectStatuses) {
       expect(find.byKey(ValueKey('setting-status-$status')), findsOneWidget);
     }
+    expect(find.byKey(const ValueKey('setting-status-presets')), findsNothing);
     expect(find.text('In review  1'), findsOneWidget);
     await tester.tap(
       find.descendant(
@@ -385,22 +384,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(store.hiddenStatuses, {'Draft', 'Backlog', ''});
-
-    // Presets: QA shows In review and Backlog only; RD brings back the default.
-    await tester.tap(find.byKey(const ValueKey('status-preset-QA')));
-    await tester.pumpAndSettle();
-    expect(store.hiddenStatuses, {'Draft', 'Todo', 'In progress', ''});
-    await tester.tap(find.byKey(const ValueKey('status-preset-RD')));
-    await tester.pumpAndSettle();
-    expect(store.hiddenStatuses, {'Draft', 'Backlog', 'In review', ''});
-    await tester.tap(find.byKey(const ValueKey('status-preset-QA')));
-    await tester.pumpAndSettle();
+    expect(store.hiddenStatuses, {'In review'});
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.text('BobHuang'), findsOneWidget);
-    expect(find.text('AliceChen'), findsNothing);
-    expect(find.text('CarolLin'), findsNothing);
+    expect(find.text('BobHuang'), findsNothing);
+    expect(find.text('AliceChen'), findsOneWidget);
+    expect(find.text('CarolLin'), findsOneWidget);
   });
 
   testWidgets('top bar shows the signed-in account and its issues', (
@@ -1873,7 +1862,7 @@ void main() {
           _issue(1, 'Nobody yet', status: 'Todo'),
           _issue(2, 'Also nobody', status: 'Todo'),
           _issue(3, 'Taken', assignees: ['alice'], status: 'Todo'),
-          // Hidden by default (only Todo shows), but still new.
+          // In Backlog, but unassigned issues count whatever their status.
           _issue(4, 'Waiting in backlog', status: 'Backlog'),
         ]),
         watches: [const IssueWatch.tagged('example/first')],
@@ -1910,36 +1899,35 @@ void main() {
     },
   );
 
-  testWidgets('toolbar status filter: RD / QA presets and per-status toggles', (
+  testWidgets('toolbar role filter: RD / QA / PM / All by assignee team', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(320, 600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final store = _MemoryStore();
+    final github = _GitHubFixture()
+      ..teams['perfect-corp/app-ap'] = {'rita'}
+      ..teams['perfect-corp/app-ai'] = {'ray'}
+      ..teams['perfect-corp/qa'] = {'quinn'}
+      ..teams['perfect-corp/pm'] = {'pat'};
     final monitor = IssueMonitor(
       openIssues: (_) async => IssueSnapshot([
-        _issue(1, 'A', assignees: ['alice'], status: 'Todo'),
-        _issue(2, 'B', assignees: ['alice'], status: 'In progress'),
-        _issue(3, 'C', assignees: ['bob'], status: 'In review'),
-        _issue(4, 'D', assignees: ['bob'], status: 'Backlog'),
-        _issue(5, 'E', assignees: ['bob'], status: 'Backlog'),
+        _issue(1, 'A', assignees: ['Rita'], status: 'Todo'),
+        _issue(2, 'B', assignees: ['ray'], status: 'In progress'),
+        _issue(3, 'C', assignees: ['quinn'], status: 'In review'),
+        _issue(4, 'D', assignees: ['pat', 'rita'], status: 'Backlog'),
+        _issue(5, 'E', assignees: ['someone'], status: 'Todo'),
       ]),
       watches: [const IssueWatch.tagged('example/first')],
     );
     await tester.pumpWidget(
-      PolarisApp(
-        monitor: monitor,
-        github: _GitHubFixture(),
-        store: store,
-        // First launch: no saved choice.
-        hiddenStatuses: null,
-      ),
+      PolarisApp(monitor: monitor, github: github, store: store),
     );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
     String summary() => tester
-        .widget<Text>(find.byKey(const ValueKey('toolbar-status-summary')))
+        .widget<Text>(find.byKey(const ValueKey('toolbar-role-summary')))
         .data!;
     String total() =>
         tester.widget<Text>(find.byKey(const ValueKey('card-total'))).data!;
@@ -1949,71 +1937,345 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    // Never chosen: the RD preset (Todo, In progress).
-    expect(summary(), 'RD');
-    expect(total(), '2');
-
-    await tap('toolbar-status-filter');
-    // Presets read just "RD" / "QA".
-    for (final team in ['RD', 'QA', 'All']) {
-      expect(
-        find.descendant(
-          of: find.byKey(ValueKey('toolbar-preset-$team')).first,
-          matching: find.text(team),
-        ),
-        findsOneWidget,
-      );
+    Future<void> pick(String role) async {
+      await tap('toolbar-role-filter');
+      await tap('toolbar-role-$role');
+      // One click applies it and closes the menu.
+      expect(find.byKey(const ValueKey('toolbar-role-RD')), findsNothing);
     }
-    // A click outside only closes the menu: the footer's "open issues"
-    // link under it doesn't open the issue list.
+
+    // Wide window: the role pill and refresh button hug the right edge.
+    await tester.binding.setSurfaceSize(const Size(900, 600));
+    await tester.pumpAndSettle();
+    final pill = tester.getRect(
+      find.byKey(const ValueKey('toolbar-role-filter')),
+    );
+    final refresh = tester.getRect(find.byIcon(Icons.refresh));
+    expect(refresh.left - pill.right, lessThan(16));
+    expect(900 - refresh.right, lessThan(24));
+    await tester.binding.setSurfaceSize(const Size(320, 600));
+    await tester.pumpAndSettle();
+
+    // Default: All, every issue.
+    expect(summary(), 'All');
+    expect(total(), '5');
+
+    // The menu: just the roles, no statuses.
+    await tap('toolbar-role-filter');
+    for (final role in ['RD', 'QA', 'PM', 'All']) {
+      expect(find.byKey(ValueKey('toolbar-role-$role')), findsWidgets);
+    }
+    expect(find.byKey(const ValueKey('toolbar-status-Todo')), findsNothing);
+    // A click outside only closes the menu: the footer link under it
+    // doesn't open the issue list.
     await tester.tap(
       find.byTooltip('View all open issues'),
       warnIfMissed: false,
     );
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('toolbar-preset-QA')), findsNothing);
+    expect(find.byKey(const ValueKey('toolbar-role-RD')), findsNothing);
     expect(find.text('Open Issues'), findsNothing);
 
-    // A preset applies and closes the menu in one click.
-    await tap('toolbar-status-filter');
-    await tap('toolbar-preset-QA');
-    expect(find.byKey(const ValueKey('toolbar-preset-RD')), findsNothing);
-    expect(summary(), 'QA');
+    // RD = app-ap + app-ai: #1, #2 and #4 (pat and rita); bars for rita
+    // and ray only.
+    await pick('RD');
+    expect(summary(), 'RD');
     expect(total(), '3');
-    expect(store.hiddenStatuses, containsAll(['Todo', 'In progress']));
+    expect(store.viewSettings?.role, TeamRole.rd);
+    expect(find.text('Rita'), findsOneWidget);
+    expect(find.text('ray'), findsOneWidget);
+    expect(find.text('pat'), findsNothing);
+    expect(find.text('someone'), findsNothing);
 
-    await tap('toolbar-status-filter');
-    await tap('toolbar-preset-All');
-    expect(find.byKey(const ValueKey('toolbar-preset-RD')), findsNothing);
-    expect(summary(), 'All');
-    expect(total(), '5');
-
-    await tap('toolbar-status-filter');
-    await tap('toolbar-preset-QA');
-
-    // A status on top of the preset: neither RD / QA / All, so just the
-    // funnel icon, with the statuses in its tooltip. Checkboxes keep the
-    // menu open.
-    await tap('toolbar-status-filter');
-    await tap('toolbar-status-Todo');
-    expect(find.byKey(const ValueKey('toolbar-preset-RD')), findsWidgets);
-    expect(find.byKey(const ValueKey('toolbar-status-summary')), findsNothing);
-    expect(find.byKey(const ValueKey('toolbar-status-custom')), findsOneWidget);
-    expect(find.byTooltip('Showing Backlog, Todo, In review'), findsOneWidget);
-    expect(total(), '4');
-    await tester.tapAt(const Offset(5, 590)); // close the menu
+    // Its GitHub links carry the role's people on this card, so GitHub
+    // finds the same 3.
+    await tester.tap(find.byKey(const ValueKey('card-total')));
     await tester.pumpAndSettle();
-
-    // Same filter as Setting -> Status.
-    await tester.tap(find.byTooltip('Settings'));
+    expect(
+      github.openedUrls.last.queryParameters['q'],
+      endsWith('(assignee:ray OR assignee:Rita)'),
+    );
+    await tester.tap(find.text('Todo: 1'));
     await tester.pumpAndSettle();
-    final todoSwitch = find.descendant(
-      of: find.byKey(const ValueKey('setting-status-Todo')),
-      matching: find.byWidgetPredicate(
-        (widget) => widget is Switch || widget is CupertinoSwitch,
+    expect(
+      github.openedUrls.last.queryParameters['q'],
+      allOf(
+        contains('status:"Todo"'),
+        endsWith('(assignee:ray OR assignee:Rita)'),
       ),
     );
-    expect((tester.widget(todoSwitch) as dynamic).value as bool, isTrue);
+
+    // The card title's list starts on the same 3: People = RD's people.
+    await tester.tap(find.text('first'));
+    await tester.pumpAndSettle();
+    expect(find.text('Open Issues'), findsOneWidget);
+    expect(find.text('3 / 5'), findsOneWidget);
+    for (final title in ['A', 'B', 'D']) {
+      expect(find.text(title), findsOneWidget, reason: title);
+    }
+    expect(find.text('C'), findsNothing);
+    await tester.tap(find.text('Search on GitHub'));
+    await tester.pumpAndSettle();
+    expect(
+      github.openedUrls.last.queryParameters['q'],
+      endsWith('(assignee:ray OR assignee:Rita)'),
+    );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await pick('QA');
+    expect(total(), '1');
+    await pick('PM');
+    expect(total(), '1');
+    expect(find.text('pat'), findsOneWidget);
+    expect(find.text('Rita'), findsNothing);
+
+    await pick('All');
+    expect(summary(), 'All');
+    expect(total(), '5');
+    expect(store.viewSettings?.role, isNull);
+  });
+
+  testWidgets('re-assigns QA-opened In review issues back to their creators', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(420, 700));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    // The fake GitHub: issues by number with their current assignees.
+    final assigned = {
+      1: ['alice'],
+      2: <String>[],
+      3: ['dave'],
+      4: ['alice'],
+      5: ['bob'],
+      6: ['alice'],
+    };
+    final github = _ReassignGitHub(assigned, cannotAssign: {'zed'})
+      // Setting -> QA team's default.
+      ..teams['perfect-corp/qa'] = {'carol', 'dave', 'zed'};
+    final monitor = IssueMonitor(
+      openIssues: (_) async => IssueSnapshot([
+        _issue(
+          1,
+          'Fixed login',
+          assignees: assigned[1]!,
+          status: 'In review',
+          author: 'carol',
+        ),
+        _issue(
+          2,
+          'Fixed crash',
+          assignees: assigned[2]!,
+          status: 'In review',
+          author: 'dave',
+        ),
+        _issue(
+          3,
+          'QA has it',
+          assignees: assigned[3]!,
+          status: 'In review',
+          author: 'carol',
+        ),
+        _issue(
+          4,
+          'Still todo',
+          assignees: assigned[4]!,
+          status: 'Todo',
+          author: 'carol',
+        ),
+        _issue(
+          5,
+          'From outside',
+          assignees: assigned[5]!,
+          status: 'In review',
+          author: 'zed',
+        ),
+        _issue(
+          6,
+          'Opened by RD',
+          assignees: assigned[6]!,
+          status: 'In review',
+          author: 'bob',
+        ),
+      ]),
+      watches: [const IssueWatch.tagged('example/first')],
+    );
+    await tester.pumpWidget(
+      PolarisApp(monitor: monitor, github: github, store: _MemoryStore()),
+    );
+    await tester.pumpAndSettle();
+    Future<void> tap(String key) async {
+      await tester.tap(find.byKey(ValueKey(key)));
+      await tester.pumpAndSettle();
+    }
+
+    bool checked(int number) => tester
+        .widget<CheckboxListTile>(
+          find.byKey(ValueKey('reassign-issue-$number')),
+        )
+        .value!;
+
+    // The tag row's right end counts them: #1, #2, #5 (In review, opened by
+    // QA, nobody from QA assigned); not #3 (QA assigned), #4 (Todo) or #6
+    // (opened by RD).
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('reassign')),
+        matching: find.text('3'),
+      ),
+      findsOneWidget,
+    );
+    await tap('reassign');
+    expect(find.text('Re-assign to creator'), findsOneWidget);
+    for (final number in [1, 2, 5]) {
+      expect(checked(number), isTrue, reason: '#$number checked at first');
+    }
+    expect(find.byKey(const ValueKey('reassign-issue-3')), findsNothing);
+    expect(find.byKey(const ValueKey('reassign-issue-4')), findsNothing);
+    expect(find.byKey(const ValueKey('reassign-issue-6')), findsNothing);
+    expect(find.text('Batch re-assign 3 to creator'), findsOneWidget);
+
+    await tap('reassign-none');
+    expect(find.text('Batch re-assign 0 to creator'), findsOneWidget);
+    await tap('reassign-all');
+    await tap('reassign-issue-2');
+    expect(checked(2), isFalse);
+    expect(find.text('Batch re-assign 2 to creator'), findsOneWidget);
+
+    await tap('reassign-batch');
+    // Each checked issue went to its creator; #2 stayed as it was.
+    expect(
+      [
+        for (final (number, logins) in github.calls)
+          '#$number → ${logins.join(',')}',
+      ],
+      ['#1 → carol', '#5 → zed'],
+    );
+    expect(assigned[1], ['carol']);
+    expect(assigned[2], isEmpty);
+    // #1 is done and leaves the list; #5's creator couldn't be assigned.
+    expect(find.byKey(const ValueKey('reassign-issue-1')), findsNothing);
+    expect(find.byKey(const ValueKey('reassign-issue-5')), findsOneWidget);
+    expect(find.textContaining("couldn't assign zed"), findsOneWidget);
+    expect(find.byKey(const ValueKey('reassign-issue-2')), findsOneWidget);
+    expect(checked(2), isFalse);
+  });
+
+  testWidgets('Setting -> Teams -> QA decides who gets issues back', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(420, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final store = _MemoryStore();
+    final github =
+        _ReassignGitHub({
+            1: ['alice'],
+          })
+          ..teams['perfect-corp/qa'] = {'carol'}
+          ..teams['example/testers'] = {'dave'}
+          ..teams['example/more'] = {'erin'};
+    final monitor = IssueMonitor(
+      openIssues: (_) async => IssueSnapshot([
+        _issue(
+          1,
+          'A',
+          assignees: ['alice'],
+          status: 'In review',
+          author: 'carol',
+        ),
+        _issue(
+          2,
+          'B',
+          assignees: ['alice'],
+          status: 'In review',
+          author: 'dave',
+        ),
+        _issue(
+          3,
+          'C',
+          assignees: ['alice'],
+          status: 'In review',
+          author: 'erin',
+        ),
+      ]),
+      watches: [const IssueWatch.tagged('example/first')],
+    );
+    await tester.pumpWidget(
+      PolarisApp(monitor: monitor, github: github, store: store),
+    );
+    await tester.pumpAndSettle();
+    Finder count(String n) => find.descendant(
+      of: find.byKey(const ValueKey('reassign')),
+      matching: find.text(n),
+    );
+
+    // Default team perfect-corp/qa: carol's #1.
+    expect(count('1'), findsOneWidget);
+
+    Future<void> setQaTeams(List<String> teams) async {
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      final qaRow = find.byKey(const ValueKey('setting-teams-qa'));
+      await tester.ensureVisible(qaRow);
+      await tester.pumpAndSettle();
+      await tester.tap(qaRow);
+      await tester.pumpAndSettle();
+      // Remove every row, then add the new teams one by one.
+      while (find.byTooltip('Remove').evaluate().isNotEmpty) {
+        await tester.tap(find.byTooltip('Remove').first);
+        await tester.pumpAndSettle();
+      }
+      for (final team in teams) {
+        await tester.enterText(find.byKey(const ValueKey('teams-field')), team);
+        await tester.tap(find.byKey(const ValueKey('teams-add')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(ValueKey('teams-row-$team')), findsOneWidget);
+      }
+      await tester.tap(find.byKey(const ValueKey('teams-save')));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+
+    // Every role is listed with its default teams.
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    for (final role in ['rd', 'pm', 'qa']) {
+      expect(find.byKey(ValueKey('setting-teams-$role')), findsOneWidget);
+    }
+    expect(find.textContaining('perfect-corp/app-ai'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // The dialog lists each team on its own row and checks the format.
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    final qaRow = find.byKey(const ValueKey('setting-teams-qa'));
+    await tester.ensureVisible(qaRow);
+    await tester.pumpAndSettle();
+    await tester.tap(qaRow);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('teams-row-perfect-corp/qa')), findsOne);
+    await tester.enterText(find.byKey(const ValueKey('teams-field')), 'qa');
+    await tester.tap(find.byKey(const ValueKey('teams-save')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining("isn't organization/team"), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // Two QA teams: dave's #2 and erin's #3.
+    await setQaTeams(['example/testers', 'example/more']);
+    expect(store.viewSettings?.teamsFor(TeamRole.qa), [
+      'example/testers',
+      'example/more',
+    ]);
+    expect(count('2'), findsOneWidget);
+
+    // One of the teams can't be read: all or nothing, so no button.
+    await setQaTeams(['example/testers', 'example/missing']);
+    expect(find.byKey(const ValueKey('reassign')), findsNothing);
   });
 }
 
@@ -2076,6 +2338,12 @@ class _GitHubFixture extends GitHubIssues {
     (name: 'bug', color: 'd73a4a'),
     (name: 'iOS', color: '0e8a16'),
   ];
+
+  /// QA team members by team; none unless a test sets them.
+  final teams = <String, Set<String>>{};
+
+  @override
+  Future<Set<String>> teamMembers(String team) async => teams[team] ?? {};
 }
 
 GitHubIssue _issue(
@@ -2084,10 +2352,12 @@ GitHubIssue _issue(
   List<String> assignees = const [],
   String? status,
   List<String> labels = const [],
+  String? author,
 }) => GitHubIssue.fromJson({
   'number': number,
   'title': title,
   'updated_at': '2026-12-23T09:41:53Z',
+  'user': author == null ? null : {'login': author},
   'labels': [
     for (final name in labels) {'name': name},
   ],
@@ -2096,6 +2366,40 @@ GitHubIssue _issue(
   ],
   'status': status == null ? null : {'name': status},
 });
+
+/// Records re-assignments and applies them to [assigned], the fake issues'
+/// assignees, except for logins in [cannotAssign], which GitHub drops.
+class _ReassignGitHub extends _GitHubFixture {
+  _ReassignGitHub(this.assigned, {this.cannotAssign = const {}});
+
+  final Map<int, List<String>> assigned;
+  final Set<String> cannotAssign;
+  final calls = <(int, List<String>)>[];
+
+  @override
+  Future<Set<String>> teamMembers(String team) async =>
+      teams[team] ??
+      (throw const GitHubFailure(
+        'Not Found',
+        summary: 'No access',
+        problem: GitHubProblem.noAccess,
+      ));
+
+  @override
+  Future<List<String>> setAssignees(
+    String repository,
+    int number,
+    List<String> logins,
+  ) async {
+    calls.add((number, logins));
+    final kept = [
+      for (final login in logins)
+        if (!cannotAssign.contains(login)) login,
+    ];
+    assigned[number] = kept;
+    return kept;
+  }
+}
 
 class _SlowUserGitHub extends _GitHubFixture {
   _SlowUserGitHub(this.user);
