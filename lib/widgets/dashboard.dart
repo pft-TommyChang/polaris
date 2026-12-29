@@ -185,6 +185,38 @@ class _DashboardState extends State<Dashboard> {
     return total;
   }
 
+  /// Open issues assigned to someone in [role] (null = everyone), counted
+  /// like [_assignedCount]: within each repo's watched tags, not of a
+  /// hidden status. Null until any repo has loaded, or while [role]'s teams
+  /// aren't known.
+  int? _roleCount(TeamRole? role, Set<String> hiddenStatuses) {
+    final members = role == null ? null : _roleTeams.members(role);
+    if (role != null && members == null) return null;
+    final filters = _labelFilters;
+    int? total;
+    for (final repo in widget.monitor.repositories) {
+      final snapshot = repo.snapshot;
+      if (snapshot == null) continue;
+      final labels = filters[repo.watch.repoKey];
+      final issues = labels == null
+          ? snapshot.issues
+          : snapshot.withLabels(labels).issues;
+      total =
+          (total ?? 0) +
+          issues
+              .where(
+                (issue) =>
+                    !hiddenStatuses.contains(issue.status ?? '') &&
+                    (members == null ||
+                        issue.assignees.any(
+                          (name) => members.contains(name.toLowerCase()),
+                        )),
+              )
+              .length;
+    }
+    return total;
+  }
+
   /// GitHub search for the issues [_assignedCount] counts. GitHub can't
   /// scope tags per repo, so tags apply only when one repo is watched.
   Uri _assignedUrl(String login, Set<String> hiddenStatuses) {
@@ -532,6 +564,8 @@ class _DashboardState extends State<Dashboard> {
                               child: RoleFilterButton(
                                 settings: widget.settings,
                                 roleTeams: _roleTeams,
+                                countFor: (role) =>
+                                    _roleCount(role, hiddenStatuses),
                               ),
                             ),
                           ),

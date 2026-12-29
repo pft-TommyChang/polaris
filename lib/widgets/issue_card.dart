@@ -538,7 +538,9 @@ class _MemberBar extends StatefulWidget {
 }
 
 class _MemberBarState extends State<_MemberBar> {
-  static final _nameWithSurname = RegExp(r'^(.*[a-z])[A-Z][a-z]+$');
+  /// A login's given name, without the surname and any initials before it:
+  /// WinnieYCWu → Winnie, MikeYLChen → Mike, PinXuanLiu → PinXuan.
+  static final _nameWithSurname = RegExp(r'^(.*[a-z])[A-Z]*[A-Z][a-z]+$');
   bool _hovered = false;
   bool _pressed = false;
 

@@ -538,71 +538,75 @@ void main() {
     },
   );
 
-  testWidgets('drops the surname before truncating a narrow member label', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(1300, 374));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    const member = IssueWatch(defaultRepository, 'CarolynLin');
-    const otherMembers = [
-      'One',
-      'Two',
-      'Three',
-      'Four',
-      'Five',
-      'Six',
-      'Seven',
-    ];
-    final monitor = IssueMonitor(
-      watches: [const IssueWatch(defaultRepository)],
-      openIssues: (_) async => IssueSnapshot([
-        for (var index = 0; index < 5; index++)
-          _issue(
-            index,
-            'Issue $index',
-            status: 'Todo',
-            assignees: [member.assignee!],
-          ),
-        for (final (index, login) in otherMembers.indexed)
-          _issue(
-            index + 5,
-            'Issue for $login',
-            status: 'Todo',
-            assignees: [login],
-          ),
-      ]),
-    );
+  // Plain names, and names with initials before the surname.
+  for (final (login, given) in [
+    ('CarolynLin', 'Carolyn'),
+    ('WinnieYCWu', 'Winnie'),
+  ]) {
+    testWidgets('drops the surname before shrinking a narrow label: $login', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1300, 374));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final member = IssueWatch(defaultRepository, login);
+      const otherMembers = [
+        'One',
+        'Two',
+        'Three',
+        'Four',
+        'Five',
+        'Six',
+        'Seven',
+      ];
+      final monitor = IssueMonitor(
+        watches: [const IssueWatch(defaultRepository)],
+        openIssues: (_) async => IssueSnapshot([
+          for (var index = 0; index < 5; index++)
+            _issue(
+              index,
+              'Issue $index',
+              status: 'Todo',
+              assignees: [member.assignee!],
+            ),
+          for (final (index, login) in otherMembers.indexed)
+            _issue(
+              index + 5,
+              'Issue for $login',
+              status: 'Todo',
+              assignees: [login],
+            ),
+        ]),
+      );
 
-    await tester.pumpWidget(
-      PolarisApp(
-        monitor: monitor,
-        github: _GitHubFixture(),
-        store: _MemoryStore(),
-      ),
-    );
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        PolarisApp(
+          monitor: monitor,
+          github: _GitHubFixture(),
+          store: _MemoryStore(),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    final bar = find.byKey(const ValueKey(member));
-    final fullName = find.descendant(
-      of: bar,
-      matching: find.text('CarolynLin'),
-    );
-    final total = find.descendant(of: bar, matching: find.text('5'));
-    final width = tester.getSize(fullName).width + tester.getSize(total).width;
-    final window = tester.getSize(find.byType(Scaffold));
-    await tester.binding.setSurfaceSize(
-      Size(
-        window.width - tester.getSize(bar).width * 8 + (width + 1) * 8,
-        window.height,
-      ),
-    );
-    await tester.pumpAndSettle();
+      final bar = find.byKey(ValueKey(member));
+      final fullName = find.descendant(of: bar, matching: find.text(login));
+      final total = find.descendant(of: bar, matching: find.text('5'));
+      final width =
+          tester.getSize(fullName).width + tester.getSize(total).width;
+      final window = tester.getSize(find.byType(Scaffold));
+      await tester.binding.setSurfaceSize(
+        Size(
+          window.width - tester.getSize(bar).width * 8 + (width + 1) * 8,
+          window.height,
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    expect(fullName, findsNothing);
-    final givenName = find.descendant(of: bar, matching: find.text('Carolyn'));
-    expect(givenName, findsOneWidget);
-    expect(total, findsOneWidget);
-  });
+      expect(fullName, findsNothing);
+      final givenName = find.descendant(of: bar, matching: find.text(given));
+      expect(givenName, findsOneWidget);
+      expect(total, findsOneWidget);
+    });
+  }
 
   testWidgets('can save a repo alone and open its entire issue list', (
     tester,
@@ -1966,6 +1970,24 @@ void main() {
       expect(find.byKey(ValueKey('toolbar-role-$role')), findsWidgets);
     }
     expect(find.byKey(const ValueKey('toolbar-status-Todo')), findsNothing);
+    // Each role's open issues after its name; #4 (pat and rita) counts for
+    // both RD and PM.
+    for (final (role, count) in [
+      ('RD', '3'),
+      ('QA', '1'),
+      ('PM', '1'),
+      ('All', '5'),
+    ]) {
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(ValueKey('toolbar-role-count-$role')).first,
+            )
+            .data,
+        count,
+        reason: role,
+      );
+    }
     // A click outside only closes the menu: the footer link under it
     // doesn't open the issue list.
     await tester.tap(

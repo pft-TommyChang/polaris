@@ -11,10 +11,15 @@ class RoleFilterButton extends StatelessWidget {
     super.key,
     required this.settings,
     required this.roleTeams,
+    required this.countFor,
   });
 
   final ValueNotifier<ViewSettings> settings;
   final RoleTeams roleTeams;
+
+  /// Open issues for a role (null = All), shown after its name in the menu;
+  /// null while unknown.
+  final int? Function(TeamRole? role) countFor;
 
   /// The menu's order.
   static const _roles = [TeamRole.rd, TeamRole.qa, TeamRole.pm, null];
@@ -46,7 +51,7 @@ class RoleFilterButton extends StatelessWidget {
                 size: 16,
               ),
             ),
-            // A role whose teams can't be read says so.
+            // Its open issues; a role whose teams can't be read says so.
             trailingIcon: role != null && roleTeams.error(role) != null
                 ? Tooltip(
                     message: roleTeams.error(role)!,
@@ -56,7 +61,29 @@ class RoleFilterButton extends StatelessWidget {
                       color: scheme.error,
                     ),
                   )
-                : null,
+                // Small count on a rounded pill, like GitHub's counters.
+                : Container(
+                    constraints: const BoxConstraints(minWidth: 20),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 1,
+                    ),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '${countFor(role) ?? '—'}',
+                      key: ValueKey('toolbar-role-count-${_label(role)}'),
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: scheme.onSurfaceVariant,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
             onPressed: () =>
                 settings.value = settings.value.copyWith(role: () => role),
             child: Text(
