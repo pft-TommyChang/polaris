@@ -67,12 +67,7 @@ class _Counter extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     const iconSize = 13.0;
-    final icon = kind == WorkKind.assignedIssues
-        ? Icon(Icons.adjust, size: iconSize, color: color)
-        : CustomPaint(
-            size: const Size.square(iconSize),
-            painter: PullRequestIconPainter(color),
-          );
+    final icon = WorkIcon(kind, color: color, size: iconSize);
     // Hover names what the icon counts.
     return Tooltip(
       message: kind.title,
@@ -135,6 +130,23 @@ class _Counter extends StatelessWidget {
       ),
     );
   }
+}
+
+/// [kind]'s mark: GitHub's open-issue ring, or its pull-request icon.
+class WorkIcon extends StatelessWidget {
+  const WorkIcon(this.kind, {super.key, required this.color, this.size = 13});
+
+  final WorkKind kind;
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => kind == WorkKind.assignedIssues
+      ? Icon(Icons.adjust, size: size, color: color)
+      : CustomPaint(
+          size: Size.square(size),
+          painter: PullRequestIconPainter(color),
+        );
 }
 
 /// GitHub's "pull request" mark: a branch on the left, and on the right a

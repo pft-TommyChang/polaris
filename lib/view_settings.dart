@@ -1,5 +1,7 @@
-import 'package:flutter/foundation.dart' show listEquals, mapEquals;
+import 'package:flutter/foundation.dart' show listEquals, mapEquals, setEquals;
 import 'package:flutter/material.dart' show ThemeMode;
+
+import 'work_kind.dart';
 
 /// Who's who on GitHub (Setting → Teams): each role is one or more teams,
 /// given as "org/team-slug".
@@ -32,6 +34,8 @@ class ViewSettings {
     this.themeMode = ThemeMode.system,
     this.teams = const {},
     this.role,
+    this.menuBar = defaultMenuBar,
+    this.menuBarSpacing = defaultMenuBarSpacing,
   });
 
   factory ViewSettings.fromJson(Map<String, dynamic> json) => ViewSettings(
@@ -48,6 +52,16 @@ class ViewSettings {
     themeMode: ThemeMode.values.asNameMap()[json['theme']] ?? ThemeMode.system,
     teams: {for (final role in TeamRole.values) role: ?_savedTeams(json, role)},
     role: TeamRole.values.asNameMap()[json['role']],
+    menuBar: switch (json['menuBar']) {
+      final List<dynamic> names => {
+        for (final name in names) ?WorkKind.values.asNameMap()[name],
+      },
+      _ => defaultMenuBar,
+    },
+    menuBarSpacing: switch (json['menuBarSpacing']) {
+      final num spacing => spacing.toDouble().clamp(0, maxMenuBarSpacing),
+      _ => defaultMenuBarSpacing,
+    },
   );
 
   /// [role]'s saved teams, or null to use its defaults.
@@ -104,6 +118,18 @@ class ViewSettings {
   /// this role's teams; null shows everyone (All).
   final TeamRole? role;
 
+  /// Work counters shown in the macOS menu bar (Setting → Menu Bar); none
+  /// hides Polaris' menu bar item.
+  final Set<WorkKind> menuBar;
+
+  static const defaultMenuBar = {WorkKind.assignedIssues, WorkKind.actionPrs};
+
+  /// Points between two counters in the menu bar (Setting → Menu Bar).
+  final double menuBarSpacing;
+
+  static const defaultMenuBarSpacing = 6.0;
+  static const maxMenuBarSpacing = 20.0;
+
   /// [role]'s teams: as set in Setting → Teams, or its defaults.
   List<String> teamsFor(TeamRole role) => teams[role] ?? role.defaultTeams;
 
@@ -128,6 +154,8 @@ class ViewSettings {
     ThemeMode? themeMode,
     Map<TeamRole, List<String>>? teams,
     TeamRole? Function()? role,
+    Set<WorkKind>? menuBar,
+    double? menuBarSpacing,
   }) => ViewSettings(
     refreshMinutes: refreshMinutes ?? this.refreshMinutes,
     cardHeight: cardHeight ?? this.cardHeight,
@@ -136,6 +164,8 @@ class ViewSettings {
     themeMode: themeMode ?? this.themeMode,
     teams: teams ?? this.teams,
     role: role == null ? this.role : role(),
+    menuBar: menuBar ?? this.menuBar,
+    menuBarSpacing: menuBarSpacing ?? this.menuBarSpacing,
   );
 
   /// Sets [role]'s teams; the defaults (or nothing) clear the override.
@@ -159,6 +189,11 @@ class ViewSettings {
       for (final MapEntry(:key, :value) in teams.entries) key.name: value,
     },
     'role': ?role?.name,
+    'menuBar': [
+      for (final kind in WorkKind.values)
+        if (menuBar.contains(kind)) kind.name,
+    ],
+    'menuBarSpacing': menuBarSpacing,
   };
 
   @override
@@ -170,7 +205,9 @@ class ViewSettings {
       other.fullPage == fullPage &&
       other.themeMode == themeMode &&
       mapEquals(_teamsKey, other._teamsKey) &&
-      other.role == role;
+      other.role == role &&
+      setEquals(other.menuBar, menuBar) &&
+      other.menuBarSpacing == menuBarSpacing;
 
   /// [teams] in a form that compares by value.
   Map<TeamRole, String> get _teamsKey => {
@@ -188,5 +225,7 @@ class ViewSettings {
       _teamsKey.entries.map((e) => '${e.key}=${e.value}'),
     ),
     role,
+    Object.hashAllUnordered(menuBar),
+    menuBarSpacing,
   );
 }

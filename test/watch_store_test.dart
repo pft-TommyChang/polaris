@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:polaris/github_issues.dart';
 import 'package:polaris/view_settings.dart';
 import 'package:polaris/watch_store.dart';
+import 'package:polaris/work_kind.dart';
 
 void main() {
   test('remembers hidden statuses across launches', () async {
@@ -74,12 +75,16 @@ void main() {
     ]);
     expect(defaults.teamsFor(TeamRole.pm), ['perfect-corp/pm']);
     expect(defaults.teamsFor(TeamRole.qa), ['perfect-corp/qa']);
+    // Menu bar: the first two work counters.
+    expect(defaults.menuBar, {WorkKind.assignedIssues, WorkKind.actionPrs});
     await WatchStore(file).saveHiddenStatuses({'Backlog'});
     final chosen = const ViewSettings(
       refreshMinutes: 0,
       cardHeight: 300,
       showCounts: true,
       themeMode: ThemeMode.dark,
+      menuBar: {WorkKind.createdPrs},
+      menuBarSpacing: 12,
     ).withTeams(TeamRole.qa, ['example/testers', 'example/more']);
     await WatchStore(file).saveViewSettings(chosen);
 
@@ -89,6 +94,10 @@ void main() {
     expect(loaded.teamsFor(TeamRole.rd), TeamRole.rd.defaultTeams);
     expect(chosen.refreshInterval, isNull);
     expect(await WatchStore(file).loadHiddenStatuses(), {'Backlog'});
+
+    // Nothing in the menu bar stays nothing (not the defaults).
+    await WatchStore(file).saveViewSettings(chosen.copyWith(menuBar: {}));
+    expect((await WatchStore(file).loadViewSettings()).menuBar, isEmpty);
   });
 
   test('Teams: parsing, defaults and the single QA team saved before', () {

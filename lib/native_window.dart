@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart' show ThemeMode;
+import 'package:flutter/material.dart' show ThemeMode, ValueChanged;
 import 'package:flutter/services.dart';
 
 const _channel = MethodChannel('polaris/window');
@@ -25,3 +25,60 @@ Future<bool> copyImageToClipboard(Uint8List png) async {
     return false;
   }
 }
+
+/// One work counter for Polaris' macOS menu bar item and its menu.
+typedef MenuBarEntry = ({
+  String id,
+  String title,
+  int? count,
+  bool unseen,
+
+  /// Shown in the menu bar itself, not only in the menu.
+  bool inBar,
+
+  /// The icon's color on a light / dark menu bar (ARGB).
+  int lightColor,
+  int darkColor,
+});
+
+/// Shows [entries] in the macOS menu bar (MainFlutterWindow.swift): the
+/// [MenuBarEntry.inBar] ones as icon + count, all of them in its menu.
+/// None in the bar removes the item. [spacing]: points between two
+/// counters in the bar.
+Future<void> updateMenuBar(
+  List<MenuBarEntry> entries, {
+  double spacing = 6,
+}) async {
+  try {
+    await _channel.invokeMethod('setMenuBar', {
+      'spacing': spacing,
+      'entries': [
+        for (final entry in entries)
+          {
+            'id': entry.id,
+            'title': entry.title,
+            'count': entry.count,
+            'unseen': entry.unseen,
+            'inBar': entry.inBar,
+            'lightColor': entry.lightColor,
+            'darkColor': entry.darkColor,
+          },
+      ],
+    });
+  } on MissingPluginException {
+    // Widget tests have no menu bar.
+  }
+}
+
+/// [onOpen] runs with an entry's id when it's picked from the menu bar
+/// item's menu; null stops listening.
+void onMenuBarOpen(ValueChanged<String>? onOpen) =>
+    _channel.setMethodCallHandler(
+      onOpen == null
+          ? null
+          : (call) async {
+              if (call.method == 'menuBarOpen') {
+                onOpen(call.arguments as String);
+              }
+            },
+    );

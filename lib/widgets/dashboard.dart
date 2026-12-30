@@ -96,6 +96,10 @@ class _DashboardState extends State<Dashboard> {
     widget.monitor.addListener(_followRefresh);
     _watchSignIn();
     _loadWork();
+    _work.addListener(_syncMenuBar);
+    widget.settings.addListener(_syncMenuBar);
+    onMenuBarOpen(_openWorkNamed);
+    _syncMenuBar();
     widget.settings.addListener(_useRoleTeams);
   }
 
@@ -106,6 +110,9 @@ class _DashboardState extends State<Dashboard> {
   void dispose() {
     widget.monitor.removeListener(_watchSignIn);
     widget.monitor.removeListener(_followRefresh);
+    widget.settings.removeListener(_syncMenuBar);
+    onMenuBarOpen(null);
+    updateMenuBar(const []);
     _work.dispose();
     widget.settings.removeListener(_useRoleTeams);
     _signInCheck?.cancel();
@@ -129,6 +136,46 @@ class _DashboardState extends State<Dashboard> {
     } on Exception {
       return; // signed out or offline: keep what's shown
     }
+  }
+
+  /// Opens [kind]'s items on GitHub (top bar or menu bar) and clears its
+  /// red dot.
+  void _openWork(WorkKind kind) {
+    final login = _work.login;
+    if (login == null || !mounted) return;
+    _work.markSeen(kind);
+    openGitHubLink(context, widget.github, kind.url(login));
+  }
+
+  void _openWorkNamed(String name) {
+    if (WorkKind.values.asNameMap()[name] case final kind?) _openWork(kind);
+  }
+
+  /// What the menu bar shows now; sent only when it changes.
+  String? _menuBarShown;
+
+  /// Mirrors the work counters into the macOS menu bar (Setting → Menu Bar
+  /// picks which show there; its menu lists all three).
+  void _syncMenuBar() {
+    final settings = widget.settings.value;
+    final inBar = settings.menuBar;
+    final entries = <MenuBarEntry>[
+      if (inBar.isNotEmpty)
+        for (final kind in WorkKind.values)
+          (
+            id: kind.name,
+            title: kind.menuTitle,
+            count: _work.count(kind),
+            unseen: _work.hasNew(kind),
+            inBar: inBar.contains(kind),
+            lightColor: WorkCounters.colorOf(kind, Brightness.light).toARGB32(),
+            darkColor: WorkCounters.colorOf(kind, Brightness.dark).toARGB32(),
+          ),
+    ];
+    final shown = '$entries ${settings.menuBarSpacing}';
+    if (shown == _menuBarShown) return;
+    _menuBarShown = shown;
+    updateMenuBar(entries, spacing: settings.menuBarSpacing);
   }
 
   void _watchSignIn() {
@@ -553,14 +600,7 @@ class _DashboardState extends State<Dashboard> {
                                 ),
                                 trailing: (login) => WorkCounters(
                                   work: _work,
-                                  onOpen: (kind) {
-                                    _work.markSeen(kind);
-                                    openGitHubLink(
-                                      context,
-                                      widget.github,
-                                      kind.url(login),
-                                    );
-                                  },
+                                  onOpen: _openWork,
                                 ),
                               ),
                             ),

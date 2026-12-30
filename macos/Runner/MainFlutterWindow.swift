@@ -2,6 +2,8 @@ import Cocoa
 import FlutterMacOS
 
 class MainFlutterWindow: NSWindow {
+  private var menuBar: MenuBarController?
+
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
     let windowFrame = self.frame
@@ -10,13 +12,23 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
 
-    // Settings → Theme also restyles the native title bar, like Sirius.
-    // "system" clears the override so the window follows macOS again.
-    FlutterMethodChannel(
+    let channel = FlutterMethodChannel(
       name: "polaris/window",
       binaryMessenger: flutterViewController.engine.binaryMessenger
-    ).setMethodCallHandler { call, result in
+    )
+    let menuBar = MenuBarController(channel: channel, window: self)
+    self.menuBar = menuBar
+    channel.setMethodCallHandler { call, result in
       switch call.method {
+      // The work counters in the macOS menu bar (Setting → Menu Bar).
+      case "setMenuBar":
+        let arguments = call.arguments as? [String: Any]
+        menuBar.update(
+          arguments?["entries"] as? [[String: Any]] ?? [],
+          spacing: arguments?["spacing"] as? Double ?? 6)
+        result(nil)
+      // Settings → Theme also restyles the native title bar, like Sirius.
+      // "system" clears the override so the window follows macOS again.
       case "setAppearance":
         let appearance: NSAppearance?
         switch call.arguments as? String {
@@ -64,5 +76,211 @@ class MainFlutterWindow: NSWindow {
     // Remember size and position across launches (overrides the defaults
     // above once a frame has been saved).
     setFrameAutosaveName("PolarisMainWindow")
+  }
+}
+
+/// Polaris' menu bar item, Git Notify style: each chosen work counter as a
+/// colored icon and its count (a red dot on the icon while it has new
+/// items). Clicking it lists all three; picking one opens it on GitHub.
+final class MenuBarController: NSObject {
+  private let channel: FlutterMethodChannel
+  private weak var window: NSWindow?
+  private var statusItem: NSStatusItem?
+  private var entries: [[String: Any]] = []
+
+  /// Menu bar icon size (points), about the height of other apps' icons.
+  private static let barIconSize: CGFloat = 15
+  /// Between an icon and its count.
+  private static let countGap: CGFloat = 4
+
+  init(channel: FlutterMethodChannel, window: NSWindow) {
+    self.channel = channel
+    self.window = window
+  }
+
+  /// Entries: id, title, count (or null), unseen, inBar, lightColor and
+  /// darkColor (ARGB). None in the bar removes the item. [spacing]: points
+  /// between two counters in the bar (Setting → Menu Bar).
+  func update(_ entries: [[String: Any]], spacing: Double) {
+    self.entries = entries
+    let inBar = entries.filter { $0["inBar"] as? Bool == true }
+    guard !inBar.isEmpty else {
+      if let item = statusItem { NSStatusBar.system.removeStatusItem(item) }
+      statusItem = nil
+      return
+    }
+    let item =
+      statusItem ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    statusItem = item
+    item.button?.attributedTitle = barTitle(inBar, spacing: CGFloat(spacing))
+    item.button?.setAccessibilityLabel(
+      inBar.map { "\($0["title"] as? String ?? ""): \(countText($0))" }
+        .joined(separator: ", "))
+    item.menu = makeMenu()
+  }
+
+  private func countText(_ entry: [String: Any]) -> String {
+    (entry["count"] as? Int).map(String.init) ?? "–"
+  }
+
+  /// "◉ 0 ⤴ 1": icon, a 4 pt gap, the count; [spacing] before the next.
+  private func barTitle(_ inBar: [[String: Any]], spacing: CGFloat) -> NSAttributedString {
+    let font = NSFont.monospacedDigitSystemFont(
+      ofSize: NSFont.systemFontSize, weight: .medium)
+    let title = NSMutableAttributedString()
+    for (index, entry) in inBar.enumerated() {
+      title.append(attachment(icon(entry, size: Self.barIconSize), font: font))
+      // Kerning doesn't move an image attachment: a clear spacer does.
+      title.append(
+        attachment(NSImage(size: NSSize(width: Self.countGap, height: 1)), font: font))
+      let last = index == inBar.count - 1
+      title.append(
+        NSAttributedString(
+          string: countText(entry),
+          attributes: [.font: font, .foregroundColor: NSColor.labelColor]))
+      if !last {
+        title.addAttribute(
+          .kern, value: spacing,
+          range: NSRange(location: title.length - 1, length: 1))
+      }
+    }
+    return title
+  }
+
+  /// [image] inline with text in [font], centered on its capitals.
+  private func attachment(_ image: NSImage, font: NSFont) -> NSAttributedString {
+    let attachment = NSTextAttachment()
+    attachment.image = image
+    let size = image.size
+    attachment.bounds = NSRect(
+      x: 0, y: (font.capHeight - size.height) / 2, width: size.width, height: size.height)
+    return NSAttributedString(attachment: attachment)
+  }
+
+  /// The counter's icon with a red dot while unseen: in its color when it
+  /// has items, the menu bar's text color (white on a dark bar) at 0.
+  private func icon(_ entry: [String: Any], size: CGFloat) -> NSImage {
+    let color =
+      (entry["count"] as? Int ?? 0) > 0
+      ? NSColor(name: nil) { appearance in
+        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        return Self.color(argb: entry[dark ? "darkColor" : "lightColor"] as? Int ?? 0)
+      } : NSColor.labelColor
+    let base: NSImage
+    if entry["id"] as? String == "assignedIssues" {
+      let config = NSImage.SymbolConfiguration(pointSize: size, weight: .bold)
+        .applying(NSImage.SymbolConfiguration(paletteColors: [color]))
+      base =
+        NSImage(
+          systemSymbolName: "smallcircle.filled.circle",
+          accessibilityDescription: entry["title"] as? String
+        )?.withSymbolConfiguration(config) ?? NSImage()
+    } else {
+      base = Self.pullRequestIcon(color: color, size: size + 1)
+    }
+    guard entry["unseen"] as? Bool == true else { return base }
+    let dot = NSImage(size: base.size, flipped: false) { rect in
+      base.draw(in: rect)
+      let side = rect.width * 0.45
+      NSColor.systemRed.setFill()
+      NSBezierPath(
+        ovalIn: NSRect(x: rect.maxX - side, y: rect.maxY - side, width: side, height: side)
+      ).fill()
+      return true
+    }
+    return dot
+  }
+
+  /// GitHub's pull-request mark, as the app draws it (work_counters.dart's
+  /// PullRequestIconPainter): no SF Symbol looks like it.
+  private static func pullRequestIcon(color: NSColor, size: CGFloat) -> NSImage {
+    NSImage(size: NSSize(width: size, height: size), flipped: true) { rect in
+      let scale = rect.width / 16
+      let transform = NSAffineTransform()
+      transform.scale(by: scale)
+      transform.concat()
+      color.setStroke()
+      func ring(_ x: CGFloat, _ y: CGFloat) {
+        stroke(NSBezierPath(ovalIn: NSRect(x: x - 1.9, y: y - 1.9, width: 3.8, height: 3.8)))
+      }
+      func stroke(_ path: NSBezierPath) {
+        path.lineWidth = 1.8
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        path.stroke()
+      }
+      ring(4, 3.25)
+      ring(4, 12.75)
+      ring(12, 12.75)
+      let branch = NSBezierPath()
+      branch.move(to: NSPoint(x: 4, y: 5.15))
+      branch.line(to: NSPoint(x: 4, y: 10.85))
+      stroke(branch)
+      let back = NSBezierPath()
+      back.move(to: NSPoint(x: 12, y: 10.85))
+      back.line(to: NSPoint(x: 12, y: 6))
+      back.curve(
+        to: NSPoint(x: 9.25, y: 3.25), controlPoint1: NSPoint(x: 12, y: 4.5),
+        controlPoint2: NSPoint(x: 10.75, y: 3.25))
+      back.line(to: NSPoint(x: 7.5, y: 3.25))
+      stroke(back)
+      let arrow = NSBezierPath()
+      arrow.move(to: NSPoint(x: 9.5, y: 1.25))
+      arrow.line(to: NSPoint(x: 7.5, y: 3.25))
+      arrow.line(to: NSPoint(x: 9.5, y: 5.25))
+      stroke(arrow)
+      return true
+    }
+  }
+
+  private static func color(argb: Int) -> NSColor {
+    NSColor(
+      srgbRed: CGFloat((argb >> 16) & 0xff) / 255,
+      green: CGFloat((argb >> 8) & 0xff) / 255,
+      blue: CGFloat(argb & 0xff) / 255,
+      alpha: CGFloat((argb >> 24) & 0xff) / 255)
+  }
+
+  /// Every counter (title left, count right), then Open Polaris.
+  private func makeMenu() -> NSMenu {
+    let menu = NSMenu()
+    let font = NSFont.menuFont(ofSize: 0)
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.tabStops = [NSTextTab(textAlignment: .right, location: 200)]
+    for entry in entries {
+      let item = NSMenuItem(title: "", action: #selector(open(_:)), keyEquivalent: "")
+      item.target = self
+      item.representedObject = entry["id"]
+      item.image = icon(entry, size: 13)
+      let title = NSMutableAttributedString(
+        string: "\(entry["title"] as? String ?? "")\t",
+        attributes: [.font: font, .paragraphStyle: paragraph])
+      title.append(
+        NSAttributedString(
+          string: countText(entry),
+          attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: font.pointSize, weight: .regular),
+            .foregroundColor: NSColor.secondaryLabelColor,
+            .paragraphStyle: paragraph,
+          ]))
+      item.attributedTitle = title
+      menu.addItem(item)
+    }
+    menu.addItem(.separator())
+    let show = NSMenuItem(
+      title: "Open Polaris", action: #selector(showWindow), keyEquivalent: "")
+    show.target = self
+    menu.addItem(show)
+    return menu
+  }
+
+  @objc private func open(_ sender: NSMenuItem) {
+    guard let id = sender.representedObject as? String else { return }
+    channel.invokeMethod("menuBarOpen", arguments: id)
+  }
+
+  @objc private func showWindow() {
+    NSApp.activate(ignoringOtherApps: true)
+    window?.makeKeyAndOrderFront(nil)
   }
 }

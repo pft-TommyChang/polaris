@@ -6,9 +6,11 @@ import 'package:settings_ui/settings_ui.dart';
 import '../github_issues.dart';
 import '../issue_monitor.dart';
 import '../view_settings.dart';
+import '../work_kind.dart';
 import 'github_link.dart';
 import 'status_style.dart';
 import 'toast.dart';
+import 'work_counters.dart';
 
 /// Settings, laid out like Sirius' setting page (settings_ui, macOS style).
 /// Changes apply and save as soon as they are made.
@@ -226,6 +228,60 @@ class _SettingsPageState extends State<SettingsPage> {
         final filter?,
       ))
         _statusSection(monitor, filter),
+      SettingsSection(
+        title: const Text('Menu Bar'),
+        tiles: [
+          for (final kind in WorkKind.values)
+            SettingsTile.switchTile(
+              key: ValueKey('setting-menu-bar-${kind.name}'),
+              leading: WorkIcon(
+                kind,
+                color: WorkCounters.colorOf(kind, Theme.of(context).brightness),
+                size: 18,
+              ),
+              title: Text(kind.title),
+              initialValue: value.menuBar.contains(kind),
+              onToggle: (show) => _update(
+                value.copyWith(
+                  menuBar: {
+                    for (final other in WorkKind.values)
+                      if (other == kind ? show : value.menuBar.contains(other))
+                        other,
+                  },
+                ),
+              ),
+            ),
+          SettingsTile(
+            key: const ValueKey('setting-menu-bar-spacing-tile'),
+            leading: const Icon(Icons.space_bar),
+            title: Row(
+              children: [
+                const Text('Spacing'),
+                Expanded(
+                  child: Slider(
+                    key: const ValueKey('setting-menu-bar-spacing'),
+                    max: ViewSettings.maxMenuBarSpacing,
+                    divisions: ViewSettings.maxMenuBarSpacing.round(),
+                    value: value.menuBarSpacing,
+                    onChanged: (spacing) =>
+                        _update(value.copyWith(menuBarSpacing: spacing)),
+                  ),
+                ),
+              ],
+            ),
+            trailing: Text('${value.menuBarSpacing.round()}'),
+            // Like Card Height: tapping the row restores the default.
+            onPressed: (context) {
+              _update(
+                value.copyWith(
+                  menuBarSpacing: ViewSettings.defaultMenuBarSpacing,
+                ),
+              );
+              showToast(context, 'Reset To Default');
+            },
+          ),
+        ],
+      ),
       SettingsSection(
         title: const Text('Refresh'),
         tiles: [

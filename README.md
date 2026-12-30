@@ -84,7 +84,13 @@ RD 修好、把狀態改成 In review 之後，QA 開的單要交回開單的 QA
 
 ### 6. 工具列
 
-- 左上角顯示目前登入的 GitHub 帳號與指派給你的 Issue 數。點帳號名稱可在 GitHub 查看你的 Issue，點頭像開啟你的 GitHub 個人頁。
+- 左上角顯示目前登入的 GitHub 帳號（視窗太窄放不下完整名稱時只顯示頭像），點一下開啟你的 GitHub 個人頁。帳號右邊有三個數字，查的是你看得到的所有 Repo，不只監控中的：
+  - 綠色 ◉ **Assigned Issues**：指派給你的 Issue
+  - 橘色 PR 圖示 **Action Required PRs**：指派給你、或等你 Review 的 PR
+  - 藍色 PR 圖示 **Created PRs**：你開的 PR
+
+  滑鼠移上去會顯示名稱，點一下在 GitHub 打開。前兩個有新項目時圖示會出現紅點，點開後消失（項目關閉或被移走不會亮紅點）。每次更新時一起重查。
+- macOS 選單列也會顯示這些數字（預設前兩個，在 Setting → Menu Bar 選擇），紅點相同。點選單列圖示會列出三種數字，點任一項在 GitHub 打開；**Open Polaris** 叫出視窗。
 - 右上角的角色按鈕（**RD** / **QA** / **PM** / **All**）決定卡片要看誰的 Issue：選 RD 時，長條圖、總數和底部標籤只算 assignee 裡有 RD team 成員的 Issue，長條也只顯示 RD 的人；All 是全部。點一下就套用，會記住你的選擇。各角色是哪些 team 在 Setting → Teams 設定。紅色徽章（未指派）和 ⚠ 不受角色影響。
 - 右上角按 ⟳ 或 **⌘R** 立即更新；外圈會隨著距離下次自動更新的時間填滿。
 
@@ -94,6 +100,7 @@ RD 修好、把狀態改成 In review 之後，QA 開的單要交回開單的 QA
 | --- | --- |
 | Theme | 外觀：System（跟隨 macOS）、Light 或 Dark |
 | Status | 要顯示哪些狀態的 Issue，預設全部顯示 |
+| Menu Bar | 哪些數字要顯示在 macOS 選單列：Assigned Issues、Action Required PRs、Created PRs。預設前兩個；全部關閉就不顯示選單列圖示 |
 | Refresh Time | 自動更新間隔：5 / 10 / 30 / 60 分鐘，或關閉。預設 10 分鐘 |
 | Card Height | 卡片高度 |
 | Full Page | 一頁只顯示一張卡片，用 ← / → 或觸控板滑動切換，適合掛在大螢幕上 |

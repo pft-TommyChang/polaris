@@ -483,6 +483,128 @@ void main() {
     );
   });
 
+  testWidgets('menu bar mirrors the work counters; Setting picks which', (
+    tester,
+  ) async {
+    const channel = MethodChannel('polaris/window');
+    final sent = <List<Map<Object?, Object?>>>[];
+    double? spacing;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      if (call.method == 'setMenuBar') {
+        final arguments = call.arguments as Map<Object?, Object?>;
+        spacing = arguments['spacing'] as double;
+        sent.add([
+          for (final entry in arguments['entries'] as List)
+            entry as Map<Object?, Object?>,
+        ]);
+      }
+      return null;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    final monitor = IssueMonitor(
+      watches: const [IssueWatch.tagged('example/first')],
+      openIssues: (_) async => const IssueSnapshot([]),
+    );
+    const assigned = 'is:open is:issue archived:false assignee:example-user';
+    const review = 'is:open is:pr archived:false review-requested:example-user';
+    final github = _GitHubFixture()
+      ..searches.addAll({
+        assigned: {'i1', 'i2'},
+        review: {'p1'},
+      });
+    final store = _MemoryStore();
+    await tester.pumpWidget(
+      PolarisApp(monitor: monitor, github: github, store: store),
+    );
+    await tester.pumpAndSettle();
+
+    // All three in the menu, the first two in the bar by default.
+    Map<String, Object?> entry(String id) => {
+      for (final MapEntry(:key, :value)
+          in sent.last.firstWhere((entry) => entry['id'] == id).entries)
+        '$key': value,
+    };
+    expect(
+      [for (final entry in sent.last) entry['id']],
+      ['assignedIssues', 'actionPrs', 'createdPrs'],
+    );
+    expect(entry('assignedIssues'), containsPair('count', 2));
+    expect(entry('assignedIssues'), containsPair('inBar', true));
+    expect(entry('actionPrs'), containsPair('count', 1));
+    expect(entry('actionPrs'), containsPair('inBar', true));
+    expect(entry('createdPrs'), containsPair('count', 0));
+    expect(entry('createdPrs'), containsPair('inBar', false));
+    expect(entry('createdPrs')['title'], 'My Pull Requests');
+    expect(spacing, ViewSettings.defaultMenuBarSpacing);
+
+    // A new issue: its red dot in the menu bar too.
+    github.searches[assigned] = {'i1', 'i2', 'i3'};
+    await tester.tap(find.byIcon(Icons.refresh));
+    await tester.pumpAndSettle();
+    expect(entry('assignedIssues'), containsPair('unseen', true));
+
+    // Picked from the menu bar's menu: opens it on GitHub, dot gone.
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      channel.name,
+      channel.codec.encodeMethodCall(
+        const MethodCall('menuBarOpen', 'assignedIssues'),
+      ),
+      (_) {},
+    );
+    await tester.pumpAndSettle();
+    expect(github.openedUrls.last.queryParameters['q'], assigned);
+    expect(entry('assignedIssues'), containsPair('unseen', false));
+
+    // Setting → Menu Bar: Created PRs on, then everything off (no item).
+    await tester.tap(find.byIcon(Icons.settings));
+    await tester.pumpAndSettle();
+    Future<void> toggle(WorkKind kind) async {
+      final tile = find.byKey(ValueKey('setting-menu-bar-${kind.name}'));
+      await tester.scrollUntilVisible(
+        tile,
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
+      // Already built but scrolled past: bring it back.
+      await tester.ensureVisible(tile);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: tile,
+          matching: find.byWidgetPredicate(
+            (widget) => widget is Switch || widget is CupertinoSwitch,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    // Spacing: the slider's far end, then a tap on the row resets it.
+    final slider = find.byKey(const ValueKey('setting-menu-bar-spacing'));
+    await tester.ensureVisible(slider);
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getRect(slider).centerRight - const Offset(2, 0));
+    await tester.pumpAndSettle();
+    expect(spacing, ViewSettings.maxMenuBarSpacing);
+    expect(store.viewSettings?.menuBarSpacing, ViewSettings.maxMenuBarSpacing);
+
+    await toggle(WorkKind.createdPrs);
+    expect(entry('createdPrs'), containsPair('inBar', true));
+    expect(store.viewSettings?.menuBar, WorkKind.values.toSet());
+    for (final kind in WorkKind.values) {
+      await toggle(kind);
+    }
+    expect(sent.last, isEmpty);
+    expect(store.viewSettings?.menuBar, isEmpty);
+  });
+
   testWidgets('the login shows in full or not at all', (tester) async {
     final monitor = IssueMonitor(
       watches: const [IssueWatch.tagged('example/first')],
@@ -1118,7 +1240,7 @@ void main() {
     tester,
   ) async {
     // Tall enough for every section below the status list.
-    await tester.binding.setSurfaceSize(const Size(420, 1400));
+    await tester.binding.setSurfaceSize(const Size(420, 1800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final store = _MemoryStore();
     final monitor = IssueMonitor(

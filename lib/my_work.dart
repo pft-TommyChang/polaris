@@ -2,51 +2,9 @@ import 'package:flutter/foundation.dart';
 
 import 'github_issues.dart';
 import 'watch_store.dart';
+import 'work_kind.dart';
 
-/// The toolbar's three counters next to the account, across every repo the
-/// account can see (not only the watched ones).
-enum WorkKind {
-  /// Open issues assigned to me.
-  assignedIssues('Assigned Issues', notifies: true),
-
-  /// Open PRs assigned to me or waiting for my review.
-  actionPrs('Action Required PRs', notifies: true),
-
-  /// Open PRs I opened.
-  createdPrs('Created PRs');
-
-  const WorkKind(this.title, {this.notifies = false});
-
-  final String title;
-
-  /// Shows a red dot while it has items not yet seen.
-  final bool notifies;
-
-  /// GitHub searches whose results add up to this kind.
-  List<String> queries(String login) => switch (this) {
-    assignedIssues => ['is:open is:issue archived:false assignee:$login'],
-    actionPrs => [
-      'is:open is:pr archived:false review-requested:$login',
-      'is:open is:pr archived:false assignee:$login',
-    ],
-    createdPrs => ['is:open is:pr archived:false author:$login'],
-  };
-
-  /// The same items on github.com.
-  Uri url(String login) => switch (this) {
-    assignedIssues => Uri.https('github.com', '/issues', {
-      'q': 'is:open is:issue archived:false assignee:$login',
-    }),
-    actionPrs => Uri.https('github.com', '/pulls', {
-      'q':
-          'is:open is:pr archived:false '
-          '(review-requested:$login OR assignee:$login)',
-    }),
-    createdPrs => Uri.https('github.com', '/pulls', {
-      'q': 'is:open is:pr archived:false author:$login',
-    }),
-  };
-}
+export 'work_kind.dart';
 
 /// Counts for each [WorkKind] and which of them have new items. Items gone
 /// since (closed, merged, unassigned) never light the dot.
@@ -63,6 +21,9 @@ class MyWork extends ChangeNotifier {
   Map<String, Set<String>>? _seen;
   int _generation = 0;
   bool _disposed = false;
+
+  /// The account the counts are for; null until one has loaded.
+  String? get login => _login;
 
   /// Null until loaded for the current account.
   int? count(WorkKind kind) => _results[kind]?.count;
