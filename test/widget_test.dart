@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:settings_ui/settings_ui.dart';
 import 'package:polaris/github_issues.dart';
 import 'package:polaris/issue_monitor.dart';
 import 'package:polaris/main.dart';
@@ -1332,6 +1333,14 @@ void main() {
     await tester.pumpAndSettle();
 
     Future<void> tap(Finder finder) async {
+      // Settings rows below the fold aren't built until scrolled to.
+      if (find.byType(SettingsList).evaluate().isNotEmpty) {
+        await tester.scrollUntilVisible(
+          finder,
+          100,
+          scrollable: find.byType(Scrollable).first,
+        );
+      }
       await tester.tap(finder);
       await tester.pumpAndSettle();
     }
@@ -1344,8 +1353,20 @@ void main() {
     await tap(find.byTooltip('Settings'));
     expect(find.text('10m'), findsOneWidget);
     // Like Sirius: an About → Version row, and no Watches section.
+    await tester.scrollUntilVisible(
+      find.text('Version'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Version'), findsOneWidget);
     expect(find.text('Watches'), findsNothing);
+    // Back to the top.
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('setting-theme')),
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
 
     await tap(find.byKey(const ValueKey('setting-refresh')));
     await tap(find.byKey(const ValueKey('refresh-30')));
@@ -1359,6 +1380,11 @@ void main() {
     expect(find.text('Disable'), findsOneWidget);
 
     // Appearance: System by default; Dark switches the whole app.
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('setting-theme')),
+      -100,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('System'), findsOneWidget);
     await tap(find.byKey(const ValueKey('setting-theme')));
     await tap(find.byKey(const ValueKey('theme-dark')));
@@ -2636,6 +2662,11 @@ void main() {
     // Every role is listed with its default teams.
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('setting-teams-qa')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     for (final role in ['rd', 'pm', 'qa']) {
       expect(find.byKey(ValueKey('setting-teams-$role')), findsOneWidget);
     }
@@ -2647,6 +2678,11 @@ void main() {
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
     final qaRow = find.byKey(const ValueKey('setting-teams-qa'));
+    await tester.scrollUntilVisible(
+      qaRow,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.ensureVisible(qaRow);
     await tester.pumpAndSettle();
     await tester.tap(qaRow);
@@ -2706,6 +2742,11 @@ void main() {
     await tester.pumpAndSettle();
     final row = find.byKey(const ValueKey('setting-check-update'));
     Future<void> check() async {
+      await tester.scrollUntilVisible(
+        row,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.ensureVisible(row);
       await tester.pumpAndSettle();
       await tester.tap(row);
@@ -2893,7 +2934,19 @@ class _GitHubFixture extends GitHubIssues {
   @override
   Future<SearchResult> searchAll(List<String> queries) async {
     final ids = {for (final query in queries) ...?searches[query]};
-    return (count: ids.length, ids: ids);
+    return (
+      count: ids.length,
+      ids: ids,
+      items: <String, SearchItem>{
+        for (final id in ids)
+          id: (
+            title: 'Item $id',
+            url: Uri.https('github.com', '/example/repo/issues/1'),
+            repository: 'example/repo',
+            number: 1,
+          ),
+      },
+    );
   }
 }
 

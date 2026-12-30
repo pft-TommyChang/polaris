@@ -195,7 +195,16 @@ typedef GitHubUser = ({String login, String? avatarUrl});
 typedef NotificationsCheck = ({bool changed, String? etag, Duration wait});
 
 /// Search results: how many match, and the matched items' ids.
-typedef SearchResult = ({int count, Set<String> ids});
+typedef SearchResult = ({
+  int count,
+  Set<String> ids,
+
+  /// What each id is, for a notification about it; may miss some ids.
+  Map<String, SearchItem> items,
+});
+
+/// One issue or PR found by [GitHubIssues.searchAll].
+typedef SearchItem = ({String title, Uri url, String repository, int number});
 
 /// Where Polaris itself is released (Setting → About → Check for updates).
 const polarisRepository = 'pft-TommyChang/polaris';
@@ -605,17 +614,26 @@ class GitHubIssues {
           'search/issues',
           (json) => (
             total: json['total_count'] as int,
-            ids: {
+            items: {
               for (final item in json['items'] as List)
-                item['node_id'] as String,
+                item['node_id'] as String: (
+                  title: item['title'] as String? ?? '',
+                  url: Uri.parse(item['html_url'] as String? ?? ''),
+                  // "https://api.github.com/repos/owner/name"
+                  repository: (item['repository_url'] as String? ?? '')
+                      .split('/repos/')
+                      .last,
+                  number: item['number'] as int? ?? 0,
+                ),
             },
           ),
           fields: {'q': query, 'per_page': '100'},
         ),
     ]);
-    final ids = {for (final page in pages) ...page.ids};
+    final items = {for (final page in pages) ...page.items};
+    final ids = items.keys.toSet();
     final largest = pages.fold(0, (most, page) => max(most, page.total));
-    return (count: max(ids.length, largest), ids: ids);
+    return (count: max(ids.length, largest), ids: ids, items: items);
   }
 
   /// Whether the account's GitHub notifications changed since the check

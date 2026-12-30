@@ -77,6 +77,14 @@ void main() {
     expect(defaults.teamsFor(TeamRole.qa), ['perfect-corp/qa']);
     // Menu bar: the first two work counters.
     expect(defaults.menuBar, {WorkKind.assignedIssues, WorkKind.actionPrs});
+    // Notifications: on, for the personal red dots only.
+    expect(defaults.notificationsOn, isTrue);
+    expect(defaults.notify, {NotifyKind.assignedIssues, NotifyKind.actionPrs});
+    expect(defaults.notifies(NotifyKind.newIssues), isFalse);
+    expect(
+      defaults.copyWith(notificationsOn: false).notifies(NotifyKind.actionPrs),
+      isFalse,
+    );
     await WatchStore(file).saveHiddenStatuses({'Backlog'});
     final chosen = const ViewSettings(
       refreshMinutes: 0,
@@ -85,6 +93,8 @@ void main() {
       themeMode: ThemeMode.dark,
       menuBar: {WorkKind.createdPrs},
       menuBarSpacing: 12,
+      notificationsOn: false,
+      notify: {NotifyKind.newIssues},
     ).withTeams(TeamRole.qa, ['example/testers', 'example/more']);
     await WatchStore(file).saveViewSettings(chosen);
 

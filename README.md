@@ -106,6 +106,7 @@ RD 修好、把狀態改成 In review 之後，QA 開的單要交回開單的 QA
 | Full Page | 一頁只顯示一張卡片，用 ← / → 或觸控板滑動切換，適合掛在大螢幕上 |
 | Count | 在長條圖上顯示數字 |
 | Teams | 各角色對應的 GitHub team（格式 `organization/team`，可以多個）。預設 RD：`perfect-corp/app-ap`、`perfect-corp/app-ai`；PM：`perfect-corp/pm`；QA：`perfect-corp/qa`。工具列的角色按鈕會用到；QA 也用在 Re-assign |
+| Notifications | 紅點亮起時發 macOS 通知。總開關之下分兩類個別開關：**Personal**（Assigned Issues、Action Required 有新項目）與 **Watched Repos**（監控的 Repo 出現新的未指派 Issue，即卡片紅色徽章增加）。預設開啟、只開 Personal。點通知會在 GitHub 開啟該項目，個人類的紅點同時消失。**Send Test Notification** 不受開關影響，可測試通知是否被 macOS 允許；被封鎖時可直接打開系統設定 |
 | Check for updates | 在 About 區：向 GitHub 查最新版本。有新版時按 **Install update**，Polaris 會自動下載、核對 SHA-256、替換並重新啟動，不會再出現「無法驗證開發者」的警告（透過 `gh` 下載，macOS 不會標記為網路下載）。Polaris.app 需要放在「應用程式」等可寫入的資料夾；失敗時可按 **Open release page** 手動下載 |
 
 監控清單可以從右下角資料夾＋圖示 **Watches** 編輯或刪除。

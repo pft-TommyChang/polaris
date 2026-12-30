@@ -7,6 +7,7 @@ import 'package:settings_ui/settings_ui.dart';
 
 import '../github_issues.dart';
 import '../issue_monitor.dart';
+import '../native_window.dart';
 import '../updater.dart';
 import '../view_settings.dart';
 import '../work_kind.dart';
@@ -190,6 +191,128 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   void _update(ViewSettings next) => widget.settings.value = next;
+
+  bool _testing = false;
+
+  /// Send Test: posts a notification whatever the switches say; if macOS
+  /// won't show Polaris' notifications, says how to allow them.
+  Future<void> _sendTestNotification() async {
+    setState(() => _testing = true);
+    final result = await postNotification(
+      title: 'Polaris',
+      subtitle: 'Test notification',
+      body: 'Notifications are working. New red dots will show up like this.',
+    );
+    if (!mounted) return;
+    setState(() => _testing = false);
+    switch (result) {
+      case NotificationResult.posted:
+        showToast(context, 'Test notification sent');
+      case NotificationResult.denied:
+        await showDialog<void>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Notifications are off'),
+            content: const Text(
+              'macOS is blocking Polaris\' notifications. Allow them in '
+              'System Settings → Notifications → Polaris.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                key: const ValueKey('notification-open-settings'),
+                onPressed: () {
+                  Navigator.pop(context);
+                  openNotificationSettings();
+                },
+                child: const Text('Open System Settings'),
+              ),
+            ],
+          ),
+        );
+      case NotificationResult.failed:
+        showToast(context, "Couldn't send a notification");
+    }
+  }
+
+  /// Setting → Notifications, one section: the main switch, one switch per
+  /// red dot (personal ones, then repo ones), and Send Test.
+  SettingsSection _notificationSection(
+    BuildContext context,
+    ViewSettings value,
+  ) {
+    final theme = Theme.of(context);
+    // The detail under the name, inside the title: a tile's description
+    // would split the section into separate cards.
+    Widget titled(String title, String detail) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title),
+        Text(
+          detail,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+    SettingsTile kindTile(NotifyKind kind) => SettingsTile.switchTile(
+      key: ValueKey('setting-notify-${kind.name}'),
+      enabled: value.notificationsOn,
+      leading: switch (kind.work) {
+        final work? => WorkIcon(
+          work,
+          color: WorkCounters.colorOf(work, theme.brightness),
+          size: 18,
+        ),
+        null => const Icon(Icons.fiber_new_outlined, color: Color(0xffff3b30)),
+      },
+      title: titled(
+        kind.title,
+        '${kind.personal ? 'Personal' : 'Repo'} · ${kind.description}',
+      ),
+      initialValue: value.notify.contains(kind),
+      onToggle: (on) => _update(
+        value.copyWith(
+          notify: {
+            for (final other in NotifyKind.values)
+              if (other == kind ? on : value.notify.contains(other)) other,
+          },
+        ),
+      ),
+    );
+    return SettingsSection(
+      title: const Text('Notifications'),
+      tiles: [
+        SettingsTile.switchTile(
+          key: const ValueKey('setting-notifications'),
+          leading: const Icon(Icons.notifications_outlined),
+          title: titled('Notifications', 'Notify me when a red dot lights up'),
+          initialValue: value.notificationsOn,
+          onToggle: (on) => _update(value.copyWith(notificationsOn: on)),
+        ),
+        for (final kind in NotifyKind.values)
+          if (kind.personal) kindTile(kind),
+        for (final kind in NotifyKind.values)
+          if (!kind.personal) kindTile(kind),
+        SettingsTile(
+          key: const ValueKey('setting-notification-test'),
+          leading: const Icon(Icons.notification_add_outlined),
+          title: const Text('Send Test Notification'),
+          trailing: _testing
+              ? const SizedBox.square(
+                  dimension: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : null,
+          onPressed: _testing ? null : (_) => _sendTestNotification(),
+        ),
+      ],
+    );
+  }
 
   Future<void> _chooseRefresh(BuildContext context, ViewSettings value) async {
     final minutes = await showCupertinoModalPopup<int>(
@@ -477,6 +600,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
         ],
       ),
+      _notificationSection(context, value),
       SettingsSection(
         title: const Text('About'),
         tiles: [

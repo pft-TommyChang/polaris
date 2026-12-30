@@ -16,6 +16,15 @@ class MyWork extends ChangeNotifier {
   final GitHubIssues github;
   final WatchStore store;
 
+  /// Runs when a reload lights [kind]'s red dot with items that weren't
+  /// there on the previous load (a macOS notification). Not on the first
+  /// load after launch or a change of account: those only set the baseline.
+  void Function(WorkKind kind, String login, List<SearchItem> items)? onNew;
+
+  /// Ids [onNew] already reported, so one that leaves and comes back (or
+  /// a flaky search) doesn't notify twice.
+  final _reported = <String>{};
+
   String? _login;
   final _results = <WorkKind, SearchResult>{};
 
@@ -50,6 +59,7 @@ class MyWork extends ChangeNotifier {
       _login = login;
       _etag = null;
       _results.clear();
+      _reported.clear();
       _notify();
     }
     final generation = ++_generation;
@@ -60,7 +70,9 @@ class MyWork extends ChangeNotifier {
             .searchAll(kind.queries(login))
             .then((result) {
               if (generation != _generation) return;
+              final previous = _results[kind];
               _results[kind] = result;
+              _reportNew(kind, login, previous, result);
               // First look at this kind: everything open now counts as seen.
               if (kind.notifies && !_seen!.containsKey(_seenKey(kind))) {
                 _seen![_seenKey(kind)] = result.ids;
@@ -101,6 +113,27 @@ class MyWork extends ChangeNotifier {
     if (_disposed) return;
     _watch?.cancel();
     _watch = Timer(wait, _checkNotifications);
+  }
+
+  void _reportNew(
+    WorkKind kind,
+    String login,
+    SearchResult? previous,
+    SearchResult result,
+  ) {
+    final seen = _seen?[_seenKey(kind)];
+    final onNew = this.onNew;
+    if (!kind.notifies || previous == null || seen == null || onNew == null) {
+      return;
+    }
+    final fresh = [
+      for (final id in result.ids)
+        if (!previous.ids.contains(id) &&
+            !seen.contains(id) &&
+            _reported.add(id))
+          ?result.items[id],
+    ];
+    if (fresh.isNotEmpty) onNew(kind, login, fresh);
   }
 
   /// The user looked at [kind]'s items: its dot goes out.

@@ -1,8 +1,10 @@
 import Cocoa
 import FlutterMacOS
+import UserNotifications
 
 class MainFlutterWindow: NSWindow {
   private var menuBar: MenuBarController?
+  private var notifications: NotificationController?
 
   /// With the menu bar item showing, the close button (and ⌘W) only hides
   /// the window: Polaris keeps counting in the menu bar, and Open Polaris
@@ -41,8 +43,16 @@ class MainFlutterWindow: NSWindow {
     )
     let menuBar = MenuBarController(channel: channel, window: self)
     self.menuBar = menuBar
+    let notifications = NotificationController(channel: channel)
+    self.notifications = notifications
     channel.setMethodCallHandler { call, result in
       switch call.method {
+      // A red dot lit (Setting → Notifications), or Send Test.
+      case "notify":
+        notifications.post(call.arguments as? [String: Any] ?? [:], result: result)
+      case "openNotificationSettings":
+        NotificationController.openSettings()
+        result(nil)
       // The work counters in the macOS menu bar (Setting → Menu Bar).
       case "setMenuBar":
         let arguments = call.arguments as? [String: Any]
@@ -99,6 +109,79 @@ class MainFlutterWindow: NSWindow {
     // Remember size and position across launches (overrides the defaults
     // above once a frame has been saved).
     setFrameAutosaveName("PolarisMainWindow")
+  }
+}
+
+/// Polaris' macOS notifications: asks to allow them on the first one, shows
+/// them even while Polaris is in front, and tells Dart which was clicked.
+final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
+  private let channel: FlutterMethodChannel
+  private var center: UNUserNotificationCenter { .current() }
+
+  init(channel: FlutterMethodChannel) {
+    self.channel = channel
+    super.init()
+    center.delegate = self
+  }
+
+  /// Arguments: title, body, and optionally subtitle, kind and url (sent
+  /// back when clicked). Answers "posted", "denied" or "failed".
+  func post(_ arguments: [String: Any], result: @escaping FlutterResult) {
+    center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+      guard granted else {
+        DispatchQueue.main.async { result("denied") }
+        return
+      }
+      let content = UNMutableNotificationContent()
+      content.title = arguments["title"] as? String ?? "Polaris"
+      if let subtitle = arguments["subtitle"] as? String { content.subtitle = subtitle }
+      content.body = arguments["body"] as? String ?? ""
+      content.sound = .default
+      var info: [String: String] = [:]
+      if let kind = arguments["kind"] as? String {
+        info["kind"] = kind
+        // One group per kind in Notification Center.
+        content.threadIdentifier = kind
+      }
+      if let url = arguments["url"] as? String { info["url"] = url }
+      content.userInfo = info
+      let request = UNNotificationRequest(
+        identifier: UUID().uuidString, content: content, trigger: nil)
+      self.center.add(request) { error in
+        DispatchQueue.main.async { result(error == nil ? "posted" : "failed") }
+      }
+    }
+  }
+
+  /// System Settings → Notifications, at Polaris.
+  static func openSettings() {
+    let id = Bundle.main.bundleIdentifier ?? ""
+    let urls = [
+      "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(id)",
+      "x-apple.systempreferences:com.apple.preference.notifications",
+    ]
+    for case let url? in urls.map(URL.init(string:)) where NSWorkspace.shared.open(url) {
+      return
+    }
+  }
+
+  /// Shown as a banner even while Polaris is the active app.
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+    withCompletionHandler completionHandler:
+      @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    completionHandler([.banner, .list, .sound])
+  }
+
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+      channel.invokeMethod("notificationOpen", arguments: response.notification.request.content.userInfo)
+    }
+    completionHandler()
   }
 }
 

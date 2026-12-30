@@ -53,6 +53,11 @@ class IssueMonitor extends ChangeNotifier {
   bool _started = false;
   final Future<IssueSnapshot> Function(String repository) openIssues;
 
+  /// Runs when a refresh finds unassigned issues in [repository] that
+  /// weren't unassigned on its previous load (the card's red badge goes
+  /// up; a macOS notification). Never on a repo's first load.
+  void Function(String repository, List<GitHubIssue> issues)? onNewUnassigned;
+
   /// Waits before retrying a network failure (e.g. Wi-Fi still reconnecting
   /// after the Mac wakes). Account failures are reported immediately.
   final List<Duration> networkRetryDelays;
@@ -191,7 +196,10 @@ class IssueMonitor extends ChangeNotifier {
 
       for (final result in results) {
         final key = result.watch.repoKey;
-        if (_repositories.containsKey(key)) _repositories[key] = result;
+        if (_repositories[key] case final previous?) {
+          _repositories[key] = result;
+          _reportNewUnassigned(previous, result);
+        }
       }
       pending = repositories
           .where((repo) => repo.snapshot == null && repo.error == null)
@@ -207,6 +215,22 @@ class IssueMonitor extends ChangeNotifier {
     }
     refreshing = false;
     notifyListeners();
+  }
+
+  void _reportNewUnassigned(WatchedIssues previous, WatchedIssues result) {
+    final (before, after) = (previous.snapshot, result.snapshot);
+    final onNew = onNewUnassigned;
+    if (before == null || after == null || result.failure != null) return;
+    if (onNew == null || identical(before, after)) return;
+    final known = {
+      for (final issue in before.issues)
+        if (issue.assignees.isEmpty) issue.number,
+    };
+    final fresh = [
+      for (final issue in after.issues)
+        if (issue.assignees.isEmpty && !known.contains(issue.number)) issue,
+    ];
+    if (fresh.isNotEmpty) onNew(result.watch.repository, fresh);
   }
 
   Future<IssueSnapshot> _openIssuesWithRetry(String repository) async {

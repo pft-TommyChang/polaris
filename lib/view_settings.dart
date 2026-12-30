@@ -1,7 +1,10 @@
 import 'package:flutter/foundation.dart' show listEquals, mapEquals, setEquals;
 import 'package:flutter/material.dart' show ThemeMode;
 
+import 'notify_kind.dart';
 import 'work_kind.dart';
+
+export 'notify_kind.dart';
 
 /// Who's who on GitHub (Setting → Teams): each role is one or more teams,
 /// given as "org/team-slug".
@@ -36,6 +39,8 @@ class ViewSettings {
     this.role,
     this.menuBar = defaultMenuBar,
     this.menuBarSpacing = defaultMenuBarSpacing,
+    this.notificationsOn = true,
+    this.notify = defaultNotify,
   });
 
   factory ViewSettings.fromJson(Map<String, dynamic> json) => ViewSettings(
@@ -61,6 +66,13 @@ class ViewSettings {
     menuBarSpacing: switch (json['menuBarSpacing']) {
       final num spacing => spacing.toDouble().clamp(0, maxMenuBarSpacing),
       _ => defaultMenuBarSpacing,
+    },
+    notificationsOn: json['notificationsOn'] != false,
+    notify: switch (json['notify']) {
+      final List<dynamic> names => {
+        for (final name in names) ?NotifyKind.values.asNameMap()[name],
+      },
+      _ => defaultNotify,
     },
   );
 
@@ -130,6 +142,23 @@ class ViewSettings {
   static const defaultMenuBarSpacing = 6.0;
   static const maxMenuBarSpacing = 20.0;
 
+  /// Setting → Notifications' main switch: off, nothing posts (Send Test
+  /// still does).
+  final bool notificationsOn;
+
+  /// Which red dots post a notification (Setting → Notifications), when
+  /// [notificationsOn].
+  final Set<NotifyKind> notify;
+
+  /// The personal ones (see [NotifyKind.defaults]).
+  static const defaultNotify = {
+    NotifyKind.assignedIssues,
+    NotifyKind.actionPrs,
+  };
+
+  /// Whether [kind] posts a notification now.
+  bool notifies(NotifyKind kind) => notificationsOn && notify.contains(kind);
+
   /// [role]'s teams: as set in Setting → Teams, or its defaults.
   List<String> teamsFor(TeamRole role) => teams[role] ?? role.defaultTeams;
 
@@ -156,6 +185,8 @@ class ViewSettings {
     TeamRole? Function()? role,
     Set<WorkKind>? menuBar,
     double? menuBarSpacing,
+    bool? notificationsOn,
+    Set<NotifyKind>? notify,
   }) => ViewSettings(
     refreshMinutes: refreshMinutes ?? this.refreshMinutes,
     cardHeight: cardHeight ?? this.cardHeight,
@@ -166,6 +197,8 @@ class ViewSettings {
     role: role == null ? this.role : role(),
     menuBar: menuBar ?? this.menuBar,
     menuBarSpacing: menuBarSpacing ?? this.menuBarSpacing,
+    notificationsOn: notificationsOn ?? this.notificationsOn,
+    notify: notify ?? this.notify,
   );
 
   /// Sets [role]'s teams; the defaults (or nothing) clear the override.
@@ -194,6 +227,11 @@ class ViewSettings {
         if (menuBar.contains(kind)) kind.name,
     ],
     'menuBarSpacing': menuBarSpacing,
+    'notificationsOn': notificationsOn,
+    'notify': [
+      for (final kind in NotifyKind.values)
+        if (notify.contains(kind)) kind.name,
+    ],
   };
 
   @override
@@ -207,7 +245,9 @@ class ViewSettings {
       mapEquals(_teamsKey, other._teamsKey) &&
       other.role == role &&
       setEquals(other.menuBar, menuBar) &&
-      other.menuBarSpacing == menuBarSpacing;
+      other.menuBarSpacing == menuBarSpacing &&
+      other.notificationsOn == notificationsOn &&
+      setEquals(other.notify, notify);
 
   /// [teams] in a form that compares by value.
   Map<TeamRole, String> get _teamsKey => {
@@ -227,5 +267,7 @@ class ViewSettings {
     role,
     Object.hashAllUnordered(menuBar),
     menuBarSpacing,
+    notificationsOn,
+    Object.hashAllUnordered(notify),
   );
 }

@@ -3,6 +3,43 @@ import 'package:polaris/github_issues.dart';
 import 'package:polaris/issue_monitor.dart';
 
 void main() {
+  test(
+    'reports issues that newly became unassigned, not on first load',
+    () async {
+      var issues = [
+        _issue(1),
+        _issue(2, assignees: ['alice']),
+      ];
+      final monitor = IssueMonitor(
+        watches: [const IssueWatch.tagged('example/a')],
+        openIssues: (_) async => IssueSnapshot.fromRepository(issues),
+      );
+      addTearDown(monitor.dispose);
+      final reported = <(String, List<int>)>[];
+      monitor.onNewUnassigned = (repo, fresh) => reported.add((
+        repo,
+        [for (final issue in fresh) issue.number]..sort(),
+      ));
+
+      await monitor.refresh();
+      expect(reported, isEmpty); // baseline
+
+      issues = [
+        _issue(1),
+        _issue(2),
+        _issue(3),
+        _issue(4, assignees: ['bob']),
+      ];
+      await monitor.refresh();
+      expect(reported, hasLength(1));
+      expect(reported.single.$1, 'example/a');
+      expect(reported.single.$2, [2, 3]);
+
+      await monitor.refresh();
+      expect(reported, hasLength(1)); // nothing new
+    },
+  );
+
   test('moves one watch card, even on a repo watched twice', () {
     const a = IssueWatch.tagged('example/a');
     const aBug = IssueWatch.tagged('example/a', {'bug'});

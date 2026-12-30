@@ -70,15 +70,94 @@ Future<void> updateMenuBar(
   }
 }
 
+ValueChanged<String>? _onMenuBarOpen;
+ValueChanged<NotificationTap>? _onNotificationOpen;
+
+void _listen() => _channel.setMethodCallHandler(
+  _onMenuBarOpen == null && _onNotificationOpen == null
+      ? null
+      : (call) async {
+          switch (call.method) {
+            case 'menuBarOpen':
+              _onMenuBarOpen?.call(call.arguments as String);
+            case 'notificationOpen':
+              final arguments = Map<String, Object?>.from(
+                call.arguments as Map,
+              );
+              _onNotificationOpen?.call((
+                kind: arguments['kind'] as String?,
+                url: switch (arguments['url']) {
+                  final String url => Uri.tryParse(url),
+                  _ => null,
+                },
+              ));
+          }
+        },
+);
+
 /// [onOpen] runs with an entry's id when it's picked from the menu bar
 /// item's menu; null stops listening.
-void onMenuBarOpen(ValueChanged<String>? onOpen) =>
-    _channel.setMethodCallHandler(
-      onOpen == null
-          ? null
-          : (call) async {
-              if (call.method == 'menuBarOpen') {
-                onOpen(call.arguments as String);
-              }
-            },
-    );
+void onMenuBarOpen(ValueChanged<String>? onOpen) {
+  _onMenuBarOpen = onOpen;
+  _listen();
+}
+
+/// A clicked notification: what posted it ([NotifyKind] name, or null for
+/// Send Test) and what it's about.
+typedef NotificationTap = ({String? kind, Uri? url});
+
+/// [onOpen] runs when one of Polaris' notifications is clicked; null stops
+/// listening.
+void onNotificationOpen(ValueChanged<NotificationTap>? onOpen) {
+  _onNotificationOpen = onOpen;
+  _listen();
+}
+
+/// What became of a notification posted by [postNotification].
+enum NotificationResult {
+  /// Handed to macOS (it may still be hidden by Focus).
+  posted,
+
+  /// Turned off for Polaris in System Settings → Notifications, or the
+  /// user said Don't Allow.
+  denied,
+
+  /// No native side (widget tests) or macOS refused it.
+  failed,
+}
+
+/// Posts a macOS notification (MainFlutterWindow.swift); the first one asks
+/// the user to allow Polaris' notifications. [kind] and [url] come back
+/// through [onNotificationOpen] when it's clicked.
+Future<NotificationResult> postNotification({
+  required String title,
+  String? subtitle,
+  required String body,
+  String? kind,
+  Uri? url,
+}) async {
+  try {
+    final result = await _channel.invokeMethod<String>('notify', {
+      'title': title,
+      'subtitle': ?subtitle,
+      'body': body,
+      'kind': ?kind,
+      'url': ?url?.toString(),
+    });
+    return NotificationResult.values.asNameMap()[result] ??
+        NotificationResult.failed;
+  } on MissingPluginException {
+    return NotificationResult.failed;
+  } on PlatformException {
+    return NotificationResult.failed;
+  }
+}
+
+/// Opens System Settings → Notifications at Polaris.
+Future<void> openNotificationSettings() async {
+  try {
+    await _channel.invokeMethod('openNotificationSettings');
+  } on MissingPluginException {
+    // Widget tests have no System Settings.
+  }
+}

@@ -100,6 +100,9 @@ class _DashboardState extends State<Dashboard> {
     widget.settings.addListener(_syncMenuBar);
     onMenuBarOpen(_openWorkNamed);
     _syncMenuBar();
+    _work.onNew = _notifyWork;
+    widget.monitor.onNewUnassigned = _notifyNewIssues;
+    onNotificationOpen(_openNotification);
     _lifecycle; // starts listening
     widget.settings.addListener(_useRoleTeams);
   }
@@ -113,6 +116,8 @@ class _DashboardState extends State<Dashboard> {
     widget.monitor.removeListener(_followRefresh);
     widget.settings.removeListener(_syncMenuBar);
     onMenuBarOpen(null);
+    onNotificationOpen(null);
+    widget.monitor.onNewUnassigned = null;
     _lifecycle.dispose();
     updateMenuBar(const []);
     _work.dispose();
@@ -168,6 +173,60 @@ class _DashboardState extends State<Dashboard> {
 
   void _openWorkNamed(String name) {
     if (WorkKind.values.asNameMap()[name] case final kind?) _openWork(kind);
+  }
+
+  /// A personal red dot lit with new items: a notification, if Setting →
+  /// Notifications wants one for [work].
+  void _notifyWork(WorkKind work, String login, List<SearchItem> items) {
+    final kind = NotifyKind.forWork(work);
+    if (kind == null || !widget.settings.value.notifies(kind)) return;
+    final single = items.length == 1 ? items.single : null;
+    postNotification(
+      title: switch ((work, single)) {
+        (WorkKind.assignedIssues, _?) => 'Issue assigned to you',
+        (WorkKind.assignedIssues, null) =>
+          '${items.length} issues assigned to you',
+        (_, _?) => 'PR needs your action',
+        (_, null) => '${items.length} PRs need your action',
+      },
+      subtitle: single == null
+          ? null
+          : '${single.repository} #${single.number}',
+      body: notificationBody([for (final item in items) item.title]),
+      kind: kind.name,
+      url: single?.url ?? work.url(login),
+    ).ignore();
+  }
+
+  /// A card's red badge went up: a notification, if Setting →
+  /// Notifications wants repo ones.
+  void _notifyNewIssues(String repository, List<GitHubIssue> issues) {
+    const kind = NotifyKind.newIssues;
+    if (!widget.settings.value.notifies(kind)) return;
+    final name = IssueWatch(repository).repoName;
+    final single = issues.length == 1 ? issues.single : null;
+    postNotification(
+      title: single == null
+          ? '${issues.length} new issues in $name'
+          : 'New issue in $name',
+      subtitle: single == null ? null : '#${single.number} · unassigned',
+      body: notificationBody([for (final issue in issues) issue.title]),
+      kind: kind.name,
+      // Several: the repo's unassigned issues, like the badge.
+      url: single?.urlFor(repository) ?? IssueWatch(repository, '').url,
+    ).ignore();
+  }
+
+  /// A notification was clicked: open what it's about; a personal one also
+  /// clears its counter's red dot, as if opened from the top bar.
+  void _openNotification(NotificationTap tap) {
+    if (!mounted) return;
+    final work = NotifyKind.values.asNameMap()[tap.kind]?.work;
+    if (work != null && _work.login != null) {
+      _work.markSeen(work);
+      _recheckWork = true;
+    }
+    if (tap.url case final url?) openGitHubLink(context, widget.github, url);
   }
 
   /// What the menu bar shows now; sent only when it changes.
