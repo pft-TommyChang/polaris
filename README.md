@@ -57,6 +57,7 @@ Polaris 透過本機的 `gh` 查詢 GitHub，也不另外保存你的帳號密�
 - **Clone**：複製這張卡片
 - **Copy as Image**：把這張卡片截成圖片放到剪貼簿，可以直接貼到 Slack、Mail 等
 - **Layout**：調整卡片高度
+- **Always on Top**：視窗永遠在最上層（再按一次取消）
 - **Remove**：移除卡片
 
 ### 4. Issue 清單
@@ -101,11 +102,12 @@ RD 修好、把狀態改成 In review 之後，QA 開的單要交回開單的 QA
 | 設定 | 說明 |
 | --- | --- |
 | Theme | 外觀：System（跟隨 macOS）、Light 或 Dark |
+| Always on Top | 視窗永遠在其他 App 視窗上方。卡片右鍵選單、選單列圖示的選單也可以切換，三處同步 |
 | Status | 要顯示哪些狀態的 Issue，預設全部顯示 |
 | Menu Bar | 哪些數字要顯示在 macOS 選單列：Assigned Issues（指派給你的 Issue）、Action Required（指派給你或等你 Review 的 PR）、My PRs（你開的 PR）。預設前兩個；全部關閉就不顯示選單列圖示。**Compact**（預設開）：只顯示不為 0 的項目，全部是 0 時只顯示一顆北極星 |
 | Refresh Time | 自動更新間隔：5 / 10 / 30 / 60 分鐘，或關閉。預設 10 分鐘 |
 | Card Height | 卡片高度 |
-| Count | 在長條圖上顯示數字 |
+| Chart Counts | 在長條圖上顯示數字 |
 | Teams | 各角色對應的 GitHub team（格式 `organization/team`，可以多個）。預設 RD：`perfect-corp/app-ap`、`perfect-corp/app-ai`；PM：`perfect-corp/pm`；QA：`perfect-corp/qa`。工具列的角色按鈕會用到；QA 也用在 Re-assign |
 | Notifications | 紅點亮起時發 macOS 通知。總開關之下分兩類個別開關：**Personal**（Assigned Issues、Action Required 有新項目）與 **Watched Repos**（監控的 Repo 出現新的未指派 Issue，即卡片紅色徽章增加）。預設開啟、只開 Personal。點通知會在 GitHub 開啟該項目，個人類的紅點同時消失。**Send Test Notification** 不受開關影響，可測試通知是否被 macOS 允許；被封鎖時可直接打開系統設定 |
 | Check for updates | 在 About 區：向 GitHub 查最新版本。有新版時按 **Install update**，Polaris 會自動下載、核對 SHA-256、替換並重新啟動，不會再出現「無法驗證開發者」的警告（透過 `gh` 下載，macOS 不會標記為網路下載）。Polaris.app 需要放在「應用程式」等可寫入的資料夾；失敗時可按 **Open release page** 手動下載 |

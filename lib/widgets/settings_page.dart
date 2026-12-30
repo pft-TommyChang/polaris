@@ -303,7 +303,7 @@ class _SettingsPageState extends State<SettingsPage> {
     brightness: Theme.of(context).brightness,
     sections: [
       SettingsSection(
-        title: const Text('Appearance'),
+        title: const Text('General'),
         tiles: [
           SettingsTile(
             key: const ValueKey('setting-theme'),
@@ -311,6 +311,27 @@ class _SettingsPageState extends State<SettingsPage> {
             title: const Text('Theme'),
             trailing: Text(ViewSettings.themeLabel(value.themeMode)),
             onPressed: (context) => _chooseTheme(context, value),
+          ),
+          SettingsTile(
+            key: const ValueKey('setting-refresh'),
+            leading: const Icon(Icons.update),
+            title: const Text('Refresh Time'),
+            trailing: Text(ViewSettings.refreshLabel(value.refreshMinutes)),
+            onPressed: (context) => _chooseRefresh(context, value),
+          ),
+          SettingsTile.switchTile(
+            key: const ValueKey('setting-count'),
+            leading: const Icon(Icons.numbers),
+            title: const Text('Chart Counts'),
+            initialValue: value.showCounts,
+            onToggle: (show) => _update(value.copyWith(showCounts: show)),
+          ),
+          SettingsTile.switchTile(
+            key: const ValueKey('setting-always-on-top'),
+            leading: const Icon(Icons.picture_in_picture_alt_outlined),
+            title: const Text('Always on Top'),
+            initialValue: value.alwaysOnTop,
+            onToggle: (on) => _update(value.copyWith(alwaysOnTop: on)),
           ),
         ],
       ),
@@ -407,18 +428,6 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       ),
       SettingsSection(
-        title: const Text('Refresh'),
-        tiles: [
-          SettingsTile(
-            key: const ValueKey('setting-refresh'),
-            leading: const Icon(Icons.update),
-            title: const Text('Refresh Time'),
-            trailing: Text(ViewSettings.refreshLabel(value.refreshMinutes)),
-            onPressed: (context) => _chooseRefresh(context, value),
-          ),
-        ],
-      ),
-      SettingsSection(
         title: const Text('Card Height'),
         tiles: [
           SettingsTile(
@@ -443,19 +452,6 @@ class _SettingsPageState extends State<SettingsPage> {
               );
               showToast(context, 'Reset To Default');
             },
-          ),
-        ],
-      ),
-      SettingsSection(
-        title: const Text('Chart'),
-        tiles: [
-          SettingsTile.switchTile(
-            key: const ValueKey('setting-count'),
-            leading: const Icon(Icons.numbers),
-            title: const Text('Count'),
-            description: const Text('Show numbers on the chart'),
-            initialValue: value.showCounts,
-            onToggle: (show) => _update(value.copyWith(showCounts: show)),
           ),
         ],
       ),

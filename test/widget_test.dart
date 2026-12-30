@@ -1202,7 +1202,8 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    // Clone, Copy as Image, separator, Layout, separator, Remove.
+    // Clone, Copy as Image, separator, Layout, Always on Top, separator,
+    // Remove.
     await tester.tap(
       find.byKey(const ValueKey('example/first#iOS~0')),
       buttons: kSecondaryButton,
@@ -1212,6 +1213,7 @@ void main() {
       'Copy as Image',
       null,
       'Layout',
+      'Always on Top',
       null,
       'Remove',
     ]);
@@ -1710,6 +1712,80 @@ void main() {
       find.descendant(of: chip, matching: find.text('example-user')),
       findsOne,
     );
+  });
+
+  testWidgets('Always on Top: card menu, menu bar menu and Setting', (
+    tester,
+  ) async {
+    const channel = MethodChannel('polaris/window');
+    final onTop = <bool>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      if (call.method == 'setAlwaysOnTop') onTop.add(call.arguments as bool);
+      return null;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    final store = _MemoryStore();
+    final contextMenu = _FakeContextMenu();
+    final monitor = IssueMonitor(
+      openIssues: (_) async => IssueSnapshot([_issue(1, 'One')]),
+      watches: [const IssueWatch.tagged('example/first')],
+    );
+    await tester.pumpWidget(
+      PolarisApp(
+        monitor: monitor,
+        github: _GitHubFixture(),
+        store: store,
+        contextMenu: contextMenu,
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Off at launch, and the window told so.
+    expect(onTop, [false]);
+
+    // Right-click a card: Always on Top, unchecked; picking it turns it on.
+    final card = find.byKey(const ValueKey('example/first~0'));
+    await tester.tap(card, buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    expect(contextMenu.item('Always on Top').checked, isFalse);
+    contextMenu.select('Always on Top');
+    await tester.pumpAndSettle();
+    expect(store.viewSettings?.alwaysOnTop, isTrue);
+    expect(onTop.last, isTrue);
+    await tester.tap(card, buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    expect(contextMenu.item('Always on Top').checked, isTrue);
+
+    // The menu bar item's menu flips it back.
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      channel.name,
+      channel.codec.encodeMethodCall(const MethodCall('menuBarAlwaysOnTop')),
+      (_) {},
+    );
+    await tester.pumpAndSettle();
+    expect(store.viewSettings?.alwaysOnTop, isFalse);
+    expect(onTop.last, isFalse);
+
+    // Setting → General → Always on Top.
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('setting-always-on-top')),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Switch || widget is CupertinoSwitch,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(store.viewSettings?.alwaysOnTop, isTrue);
+    expect(onTop.last, isTrue);
   });
 
   testWidgets('card menu Layout: Sirius heights', (tester) async {

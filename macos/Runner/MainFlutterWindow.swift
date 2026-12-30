@@ -50,6 +50,13 @@ class MainFlutterWindow: NSWindow {
       // A red dot lit (Setting → Notifications), or Send Test.
       case "notify":
         notifications.post(call.arguments as? [String: Any] ?? [:], result: result)
+      // Always on Top (Setting, a card's right-click menu, the menu bar
+      // item's menu): float above other apps' windows.
+      case "setAlwaysOnTop":
+        let on = call.arguments as? Bool ?? false
+        self.level = on ? .floating : .normal
+        menuBar.alwaysOnTop = on
+        result(nil)
       case "openNotificationSettings":
         NotificationController.openSettings()
         result(nil)
@@ -202,6 +209,11 @@ final class MenuBarController: NSObject {
 
   /// Whether Polaris has an item in the menu bar right now.
   var isShowing: Bool { statusItem != nil }
+
+  /// Always on Top, checked in the menu.
+  var alwaysOnTop = false {
+    didSet { statusItem?.menu = makeMenu() }
+  }
 
   init(channel: FlutterMethodChannel, window: NSWindow) {
     self.channel = channel
@@ -432,8 +444,8 @@ final class MenuBarController: NSObject {
       alpha: CGFloat((argb >> 24) & 0xff) / 255)
   }
 
-  /// Open Polaris, every counter (title left, count right), Check for
-  /// Updates… and Quit Polaris; a separator between each part.
+  /// Open Polaris, every counter (title left, count right), Always on Top
+  /// and Check for Updates…, Quit Polaris; a separator between each part.
   private func makeMenu() -> NSMenu {
     let menu = NSMenu()
     let show = NSMenuItem(
@@ -471,6 +483,11 @@ final class MenuBarController: NSObject {
       menu.addItem(item)
     }
     menu.addItem(.separator())
+    let onTop = NSMenuItem(
+      title: "Always on Top", action: #selector(toggleAlwaysOnTop), keyEquivalent: "")
+    onTop.target = self
+    onTop.state = alwaysOnTop ? .on : .off
+    menu.addItem(onTop)
     let update = NSMenuItem(
       title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
     update.target = self
@@ -486,6 +503,11 @@ final class MenuBarController: NSObject {
   @objc private func open(_ sender: NSMenuItem) {
     guard let id = sender.representedObject as? String else { return }
     channel.invokeMethod("menuBarOpen", arguments: id)
+  }
+
+  /// Dart flips the setting, saves it and sends it back (setAlwaysOnTop).
+  @objc private func toggleAlwaysOnTop() {
+    channel.invokeMethod("menuBarAlwaysOnTop", arguments: nil)
   }
 
   /// Brings the window up for the check's dialogs (Setting → About's).

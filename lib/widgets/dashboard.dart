@@ -104,6 +104,7 @@ class _DashboardState extends State<Dashboard> {
     widget.monitor.onNewUnassigned = _notifyNewIssues;
     onNotificationOpen(_openNotification);
     onMenuBarCheckUpdates(_checkForUpdates);
+    onMenuBarAlwaysOnTop(_toggleAlwaysOnTop);
     _lifecycle; // starts listening
     widget.settings.addListener(_useRoleTeams);
   }
@@ -119,6 +120,7 @@ class _DashboardState extends State<Dashboard> {
     onMenuBarOpen(null);
     onNotificationOpen(null);
     onMenuBarCheckUpdates(null);
+    onMenuBarAlwaysOnTop(null);
     widget.monitor.onNewUnassigned = null;
     _lifecycle.dispose();
     updateMenuBar(const []);
@@ -175,6 +177,14 @@ class _DashboardState extends State<Dashboard> {
 
   void _openWorkNamed(String name) {
     if (WorkKind.values.asNameMap()[name] case final kind?) _openWork(kind);
+  }
+
+  /// Always on Top from a card's right-click menu or the menu bar item's.
+  void _toggleAlwaysOnTop() {
+    final settings = widget.settings.value;
+    widget.settings.value = settings.copyWith(
+      alwaysOnTop: !settings.alwaysOnTop,
+    );
   }
 
   bool _checkingForUpdates = false;
@@ -508,6 +518,11 @@ class _DashboardState extends State<Dashboard> {
                   .copyWith(cardHeight: height),
             ),
         ],
+      ),
+      ContextMenuItem(
+        'Always on Top',
+        checked: settings.alwaysOnTop,
+        onSelected: _toggleAlwaysOnTop,
       ),
       null,
       ContextMenuItem('Remove', onSelected: () => _removeWatch(index)),

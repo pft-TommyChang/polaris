@@ -14,6 +14,16 @@ Future<void> setNativeAppearance(ThemeMode mode) async {
   }
 }
 
+/// Keeps Polaris' window above other apps' windows, or not (Always on Top);
+/// the menu bar item's menu shows it checked.
+Future<void> setAlwaysOnTop(bool on) async {
+  try {
+    await _channel.invokeMethod('setAlwaysOnTop', on);
+  } on MissingPluginException {
+    // Widget tests have no native window.
+  }
+}
+
 /// Puts a PNG image on the macOS clipboard (right-click → Copy as Image); false
 /// if it couldn't (e.g. in widget tests, with no native window).
 Future<bool> copyImageToClipboard(Uint8List png) async {
@@ -76,11 +86,13 @@ Future<void> updateMenuBar(
 
 ValueChanged<String>? _onMenuBarOpen;
 VoidCallback? _onMenuBarCheckUpdates;
+VoidCallback? _onMenuBarAlwaysOnTop;
 ValueChanged<NotificationTap>? _onNotificationOpen;
 
 void _listen() => _channel.setMethodCallHandler(
   _onMenuBarOpen == null &&
           _onMenuBarCheckUpdates == null &&
+          _onMenuBarAlwaysOnTop == null &&
           _onNotificationOpen == null
       ? null
       : (call) async {
@@ -89,6 +101,8 @@ void _listen() => _channel.setMethodCallHandler(
               _onMenuBarOpen?.call(call.arguments as String);
             case 'menuBarCheckUpdates':
               _onMenuBarCheckUpdates?.call();
+            case 'menuBarAlwaysOnTop':
+              _onMenuBarAlwaysOnTop?.call();
             case 'notificationOpen':
               final arguments = Map<String, Object?>.from(
                 call.arguments as Map,
@@ -115,6 +129,13 @@ void onMenuBarOpen(ValueChanged<String>? onOpen) {
 /// item's menu (the window is already brought up); null stops listening.
 void onMenuBarCheckUpdates(VoidCallback? onCheck) {
   _onMenuBarCheckUpdates = onCheck;
+  _listen();
+}
+
+/// [onToggle] runs when Always on Top is picked from the menu bar item's
+/// menu; null stops listening.
+void onMenuBarAlwaysOnTop(VoidCallback? onToggle) {
+  _onMenuBarAlwaysOnTop = onToggle;
   _listen();
 }
 

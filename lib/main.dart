@@ -73,6 +73,7 @@ class _PolarisAppState extends State<PolarisApp> {
     super.initState();
     _settings.addListener(_applySettings);
     setNativeAppearance(widget.settings.themeMode).ignore();
+    setAlwaysOnTop(widget.settings.alwaysOnTop).ignore();
     widget.monitor.start();
   }
 
@@ -81,6 +82,7 @@ class _PolarisAppState extends State<PolarisApp> {
     final settings = _settings.value;
     widget.monitor.interval = settings.refreshInterval;
     setNativeAppearance(settings.themeMode).ignore();
+    setAlwaysOnTop(settings.alwaysOnTop).ignore();
     // Best effort: a failed write only loses the change for the next launch.
     widget.store.saveViewSettings(settings).ignore();
   }

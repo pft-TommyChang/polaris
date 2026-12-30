@@ -39,6 +39,7 @@ class ViewSettings {
     this.menuBar = defaultMenuBar,
     this.menuBarSpacing = defaultMenuBarSpacing,
     this.menuBarCompact = true,
+    this.alwaysOnTop = false,
     this.notificationsOn = true,
     this.notify = defaultNotify,
   });
@@ -67,6 +68,7 @@ class ViewSettings {
       _ => defaultMenuBarSpacing,
     },
     menuBarCompact: json['menuBarCompact'] != false,
+    alwaysOnTop: json['alwaysOnTop'] == true,
     notificationsOn: json['notificationsOn'] != false,
     notify: switch (json['notify']) {
       final List<dynamic> names => {
@@ -143,6 +145,10 @@ class ViewSettings {
   /// counters only those above 0, and Polaris' star when they're all 0.
   final bool menuBarCompact;
 
+  /// The window floats above other apps' windows (Setting, a card's
+  /// right-click menu, or the menu bar item's menu).
+  final bool alwaysOnTop;
+
   /// Setting → Notifications' main switch: off, nothing posts (Send Test
   /// still does).
   final bool notificationsOn;
@@ -186,6 +192,7 @@ class ViewSettings {
     Set<WorkKind>? menuBar,
     double? menuBarSpacing,
     bool? menuBarCompact,
+    bool? alwaysOnTop,
     bool? notificationsOn,
     Set<NotifyKind>? notify,
   }) => ViewSettings(
@@ -198,6 +205,7 @@ class ViewSettings {
     menuBar: menuBar ?? this.menuBar,
     menuBarSpacing: menuBarSpacing ?? this.menuBarSpacing,
     menuBarCompact: menuBarCompact ?? this.menuBarCompact,
+    alwaysOnTop: alwaysOnTop ?? this.alwaysOnTop,
     notificationsOn: notificationsOn ?? this.notificationsOn,
     notify: notify ?? this.notify,
   );
@@ -228,6 +236,7 @@ class ViewSettings {
     ],
     'menuBarSpacing': menuBarSpacing,
     'menuBarCompact': menuBarCompact,
+    'alwaysOnTop': alwaysOnTop,
     'notificationsOn': notificationsOn,
     'notify': [
       for (final kind in NotifyKind.values)
@@ -247,6 +256,7 @@ class ViewSettings {
       setEquals(other.menuBar, menuBar) &&
       other.menuBarSpacing == menuBarSpacing &&
       other.menuBarCompact == menuBarCompact &&
+      other.alwaysOnTop == alwaysOnTop &&
       other.notificationsOn == notificationsOn &&
       setEquals(other.notify, notify);
 
@@ -268,6 +278,7 @@ class ViewSettings {
     Object.hashAllUnordered(menuBar),
     menuBarSpacing,
     menuBarCompact,
+    alwaysOnTop,
     notificationsOn,
     Object.hashAllUnordered(notify),
   );
