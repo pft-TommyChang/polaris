@@ -287,9 +287,15 @@ final class MenuBarController: NSObject {
       alpha: CGFloat((argb >> 24) & 0xff) / 255)
   }
 
-  /// Every counter (title left, count right), then Open Polaris.
+  /// Open Polaris, every counter (title left, count right), Quit Polaris;
+  /// a separator between each part.
   private func makeMenu() -> NSMenu {
     let menu = NSMenu()
+    let show = NSMenuItem(
+      title: "Open Polaris", action: #selector(showWindow), keyEquivalent: "")
+    show.target = self
+    menu.addItem(show)
+    menu.addItem(.separator())
     for entry in entries {
       let title = entry["title"] as? String ?? ""
       let item = NSMenuItem(title: title, action: #selector(open(_:)), keyEquivalent: "")
@@ -320,10 +326,6 @@ final class MenuBarController: NSObject {
       menu.addItem(item)
     }
     menu.addItem(.separator())
-    let show = NSMenuItem(
-      title: "Open Polaris", action: #selector(showWindow), keyEquivalent: "")
-    show.target = self
-    menu.addItem(show)
     // The window's close button no longer quits while this item shows.
     menu.addItem(
       NSMenuItem(
