@@ -4,6 +4,26 @@ import FlutterMacOS
 class MainFlutterWindow: NSWindow {
   private var menuBar: MenuBarController?
 
+  /// With the menu bar item showing, the close button (and ⌘W) only hides
+  /// the window: Polaris keeps counting in the menu bar, and Open Polaris
+  /// (or the Dock icon) brings it back. Without it, closing quits as before.
+  override func performClose(_ sender: Any?) {
+    if keepsRunningWhenClosed {
+      orderOut(sender)
+    } else {
+      super.performClose(sender)
+    }
+  }
+
+  /// The menu bar item is showing: closing the window mustn't quit.
+  var keepsRunningWhenClosed: Bool { menuBar?.isShowing == true }
+
+  /// Back from being hidden by [performClose].
+  func reveal() {
+    NSApp.activate(ignoringOtherApps: true)
+    makeKeyAndOrderFront(nil)
+  }
+
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
     let windowFrame = self.frame
@@ -11,6 +31,9 @@ class MainFlutterWindow: NSWindow {
     self.setFrame(windowFrame, display: true)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+    // Closed some other way while the menu bar item shows, it can still be
+    // brought back.
+    isReleasedWhenClosed = false
 
     let channel = FlutterMethodChannel(
       name: "polaris/window",
@@ -92,6 +115,9 @@ final class MenuBarController: NSObject {
   private static let barIconSize: CGFloat = 15
   /// Between an icon and its count.
   private static let countGap: CGFloat = 4
+
+  /// Whether Polaris has an item in the menu bar right now.
+  var isShowing: Bool { statusItem != nil }
 
   init(channel: FlutterMethodChannel, window: NSWindow) {
     self.channel = channel
@@ -244,26 +270,33 @@ final class MenuBarController: NSObject {
   /// Every counter (title left, count right), then Open Polaris.
   private func makeMenu() -> NSMenu {
     let menu = NSMenu()
-    let font = NSFont.menuFont(ofSize: 0)
-    let paragraph = NSMutableParagraphStyle()
-    paragraph.tabStops = [NSTextTab(textAlignment: .right, location: 200)]
     for entry in entries {
-      let item = NSMenuItem(title: "", action: #selector(open(_:)), keyEquivalent: "")
+      let title = entry["title"] as? String ?? ""
+      let item = NSMenuItem(title: title, action: #selector(open(_:)), keyEquivalent: "")
       item.target = self
       item.representedObject = entry["id"]
       item.image = icon(entry, size: 13)
-      let title = NSMutableAttributedString(
-        string: "\(entry["title"] as? String ?? "")\t",
-        attributes: [.font: font, .paragraphStyle: paragraph])
-      title.append(
-        NSAttributedString(
-          string: countText(entry),
-          attributes: [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: font.pointSize, weight: .regular),
-            .foregroundColor: NSColor.secondaryLabelColor,
-            .paragraphStyle: paragraph,
-          ]))
-      item.attributedTitle = title
+      if #available(macOS 14.0, *) {
+        // A menu badge sits at the menu's right edge, in line with the
+        // shortcuts below. A string one: count badges hide 0.
+        item.badge = NSMenuItemBadge(string: countText(entry))
+      } else {
+        // Before badges: the count at a tab stop, roughly right-aligned.
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.tabStops = [NSTextTab(textAlignment: .right, location: 200)]
+        let font = NSFont.menuFont(ofSize: 0)
+        let text = NSMutableAttributedString(
+          string: "\(title)\t", attributes: [.font: font, .paragraphStyle: paragraph])
+        text.append(
+          NSAttributedString(
+            string: countText(entry),
+            attributes: [
+              .font: NSFont.monospacedDigitSystemFont(ofSize: font.pointSize, weight: .regular),
+              .foregroundColor: NSColor.secondaryLabelColor,
+              .paragraphStyle: paragraph,
+            ]))
+        item.attributedTitle = text
+      }
       menu.addItem(item)
     }
     menu.addItem(.separator())
@@ -271,6 +304,11 @@ final class MenuBarController: NSObject {
       title: "Open Polaris", action: #selector(showWindow), keyEquivalent: "")
     show.target = self
     menu.addItem(show)
+    // The window's close button no longer quits while this item shows.
+    menu.addItem(
+      NSMenuItem(
+        title: "Quit Polaris", action: #selector(NSApplication.terminate(_:)),
+        keyEquivalent: "q"))
     return menu
   }
 
@@ -280,7 +318,6 @@ final class MenuBarController: NSObject {
   }
 
   @objc private func showWindow() {
-    NSApp.activate(ignoringOtherApps: true)
-    window?.makeKeyAndOrderFront(nil)
+    (window as? MainFlutterWindow)?.reveal()
   }
 }
