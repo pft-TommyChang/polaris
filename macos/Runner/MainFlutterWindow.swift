@@ -6,6 +6,10 @@ import UserNotifications
 class MainFlutterWindow: NSWindow {
   private var menuBar: MenuBarController?
   private var notifications: NotificationController?
+  /// The Dock badge Dart asked for; shown again once a test badge ends.
+  private var dockBadge: String?
+  private var testingDockBadge = false
+  private var dockBadgeTest = 0
 
   /// With the menu bar item showing, the close button (and ⌘W) only hides
   /// the window: Polaris keeps counting in the menu bar, and Open Polaris
@@ -93,8 +97,30 @@ class MainFlutterWindow: NSWindow {
       // The Dock icon's red number (Setting → Notifications → Dock Badge).
       case "setDockBadge":
         let count = call.arguments as? Int ?? 0
-        NSApp.dockTile.badgeLabel = count > 0 ? "\(count)" : nil
+        // macOS hides the Dock badge of an app not allowed to badge
+        // (System Settings → Notifications): ask the first time there's one.
+        if count > 0 { notifications.requestBadge() }
+        self.dockBadge = count > 0 ? "\(count)" : nil
+        if !self.testingDockBadge { NSApp.dockTile.badgeLabel = self.dockBadge }
         result(nil)
+      // Setting → Badge → Show Test Badge: a sample number for a few
+      // seconds, then the real one again (even if it changed meanwhile).
+      case "testDockBadge":
+        let arguments = call.arguments as? [String: Any]
+        let count = arguments?["count"] as? Int ?? 8
+        let seconds = arguments?["seconds"] as? Double ?? 5
+        self.testingDockBadge = true
+        self.dockBadgeTest += 1
+        let test = self.dockBadgeTest
+        NSApp.dockTile.badgeLabel = "\(count)"
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+          // A newer test restarted the clock.
+          guard test == self.dockBadgeTest else { return }
+          self.testingDockBadge = false
+          NSApp.dockTile.badgeLabel = self.dockBadge
+        }
+        // "shown", or "denied" when macOS hides Polaris' badges.
+        notifications.requestBadge { allowed in result(allowed ? "shown" : "denied") }
       case "openNotificationSettings":
         NotificationController.openSettings()
         result(nil)
@@ -173,7 +199,7 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
   /// Arguments: title, body, and optionally subtitle, kind and url (sent
   /// back when clicked). Answers "posted", "denied" or "failed".
   func post(_ arguments: [String: Any], result: @escaping FlutterResult) {
-    center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+    center.requestAuthorization(options: Self.options) { granted, _ in
       guard granted else {
         DispatchQueue.main.async { result("denied") }
         return
@@ -195,6 +221,20 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
         identifier: UUID().uuidString, content: content, trigger: nil)
       self.center.add(request) { error in
         DispatchQueue.main.async { result(error == nil ? "posted" : "failed") }
+      }
+    }
+  }
+
+  /// Alerts, sounds and the Dock badge (hidden by macOS without .badge).
+  private static let options: UNAuthorizationOptions = [.alert, .sound, .badge]
+
+  /// Asks to allow Polaris' notifications and badge (only the first time
+  /// does macOS ask the user); [done] says whether the Dock badge shows.
+  func requestBadge(_ done: ((Bool) -> Void)? = nil) {
+    center.requestAuthorization(options: Self.options) { _, _ in
+      self.center.getNotificationSettings { settings in
+        let allowed = settings.badgeSetting == .enabled
+        DispatchQueue.main.async { done?(allowed) }
       }
     }
   }

@@ -59,6 +59,29 @@ Future<void> setDockBadge(int count) async {
   }
 }
 
+/// Shows [count] on the Dock icon for [seconds] (Setting → Badge → Show
+/// Test Badge), then the real badge again. [NotificationResult.denied]:
+/// macOS hides Polaris' badges (System Settings → Notifications → Polaris
+/// → Badge application icon).
+Future<NotificationResult> testDockBadge({
+  int count = 8,
+  double seconds = 5,
+}) async {
+  try {
+    final result = await _channel.invokeMethod<String>('testDockBadge', {
+      'count': count,
+      'seconds': seconds,
+    });
+    return result == 'denied'
+        ? NotificationResult.denied
+        : NotificationResult.posted;
+  } on MissingPluginException {
+    return NotificationResult.failed;
+  } on PlatformException {
+    return NotificationResult.failed;
+  }
+}
+
 /// Puts a PNG image on the macOS clipboard (right-click → Copy as Image); false
 /// if it couldn't (e.g. in widget tests, with no native window).
 Future<bool> copyImageToClipboard(Uint8List png) async {

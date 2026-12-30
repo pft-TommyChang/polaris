@@ -1985,6 +1985,53 @@ void main() {
     expect(loginItem, isFalse);
   });
 
+  testWidgets('Setting → Badge → Show Test Badge asks for a sample badge', (
+    tester,
+  ) async {
+    const channel = MethodChannel('polaris/window');
+    final tests = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      if (call.method == 'testDockBadge') tests.add(call.arguments);
+      return null;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    await tester.pumpWidget(
+      PolarisApp(
+        monitor: IssueMonitor(
+          openIssues: (_) async => IssueSnapshot([_issue(1, 'One')]),
+          watches: [const IssueWatch.tagged('example/first')],
+        ),
+        github: _GitHubFixture(),
+        store: _MemoryStore(),
+        contextMenu: _FakeContextMenu(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    final test = find.byKey(const ValueKey('setting-badge-test'));
+    await tester.scrollUntilVisible(
+      test,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(test);
+    await tester.pump();
+    expect(tests, [
+      {'count': 8, 'seconds': 5.0},
+    ]);
+    expect(find.text('Look at the Dock icon'), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 5));
+  });
+
   testWidgets('card menu Layout: Sirius heights', (tester) async {
     await tester.binding.setSurfaceSize(const Size(420, 700));
     addTearDown(() => tester.binding.setSurfaceSize(null));

@@ -109,34 +109,62 @@ class _SettingsPageState extends State<SettingsPage> {
       case NotificationResult.posted:
         showToast(context, 'Test notification sent');
       case NotificationResult.denied:
-        await showDialog<void>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('Notifications are off'),
-            content: const Text(
+        await _showBlocked(
+          title: 'Notifications are off',
+          message:
               'macOS is blocking Polaris\' notifications. Allow them in '
               'System Settings → Notifications → Polaris.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                key: const ValueKey('notification-open-settings'),
-                onPressed: () {
-                  Navigator.pop(context);
-                  openNotificationSettings();
-                },
-                child: const Text('Open System Settings'),
-              ),
-            ],
-          ),
         );
       case NotificationResult.failed:
         showToast(context, "Couldn't send a notification");
     }
   }
+
+  /// Show Test Badge: a sample Dock badge; if macOS hides Polaris' badges,
+  /// says how to allow them.
+  Future<void> _showTestBadge() async {
+    final result = await testDockBadge();
+    if (!mounted) return;
+    switch (result) {
+      case NotificationResult.posted:
+        showToast(context, 'Look at the Dock icon');
+      case NotificationResult.denied:
+        await _showBlocked(
+          title: 'Badges are off',
+          message:
+              'macOS is hiding Polaris\' Dock badge. Turn on Badge '
+              'application icon in System Settings → Notifications → '
+              'Polaris.',
+        );
+      case NotificationResult.failed:
+        showToast(context, "Couldn't show a badge");
+    }
+  }
+
+  /// macOS blocks something of Polaris': [message] says where to allow it,
+  /// and a button opens System Settings → Notifications there.
+  Future<void> _showBlocked({required String title, required String message}) =>
+      showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(title),
+          content: Text(message),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const ValueKey('notification-open-settings'),
+              onPressed: () {
+                Navigator.pop(context);
+                openNotificationSettings();
+              },
+              child: const Text('Open System Settings'),
+            ),
+          ],
+        ),
+      );
 
   /// The detail under the name, inside the title: a tile's description
   /// would split the section into separate cards.
@@ -274,6 +302,17 @@ class _SettingsPageState extends State<SettingsPage> {
           if (kind.personal) kindTile(kind),
         for (final kind in NotifyKind.values)
           if (!kind.personal) kindTile(kind),
+        // Like Send Test Notification: works whatever the switches say.
+        SettingsTile(
+          key: const ValueKey('setting-badge-test'),
+          leading: const Icon(Icons.preview_outlined),
+          title: _titled(
+            context,
+            'Show Test Badge',
+            'A sample number on the Dock icon for 5 seconds',
+          ),
+          onPressed: (_) => _showTestBadge(),
+        ),
       ],
     );
   }
