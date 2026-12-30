@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'label_pill.dart';
+
 extension StatusStyle on String {
   /// Status color, matching Sirius' `other` tags (PM / QA / RD).
   Color colorFor(BuildContext context) =>
@@ -92,13 +94,23 @@ class StatusFilter extends ChangeNotifier {
 
 /// An issue's project status drawn the way GitHub's issue list does: a
 /// ring that fills as work progresses (Draft dashed, Backlog dotted, Todo ¼,
-/// In progress ½, In review ¾, Done a purple check). No status, or one
-/// GitHub doesn't ship, shows the plain open-issue icon.
+/// In progress ½, In review ¾, Done a check). No status, or one GitHub
+/// doesn't ship, shows the plain open-issue icon. Colored like the
+/// status' tag ([StatusStyle.statusHex]).
 class GitHubStatusIcon extends StatelessWidget {
-  const GitHubStatusIcon({super.key, required this.status, this.size = 16});
+  const GitHubStatusIcon({
+    super.key,
+    required this.status,
+    this.size = 16,
+    this.color,
+  });
 
   final String? status;
   final double size;
+
+  /// Inside a tag, its text color ([LabelPill.foregroundFor]); otherwise
+  /// the tag's color.
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
@@ -110,15 +122,12 @@ class GitHubStatusIcon extends StatelessWidget {
       'done' => _StatusKind.done,
       _ => _StatusKind.open, // Backlog, none, or a custom status
     };
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    // GitHub's muted / done (purple) / open (green).
-    final color = switch (kind) {
-      _StatusKind.draft =>
-        dark ? const Color(0xff9198a1) : const Color(0xff59636e),
-      _StatusKind.done =>
-        dark ? const Color(0xffab7df8) : const Color(0xff8250df),
-      _ => dark ? const Color(0xff3fb950) : const Color(0xff1a7f37),
-    };
+    final color =
+        this.color ??
+        LabelPill.iconColorFor(
+          (status ?? '').statusHex,
+          dark: Theme.of(context).brightness == Brightness.dark,
+        );
     return SizedBox.square(
       key: ValueKey('status-icon-${kind.name}'),
       dimension: size,

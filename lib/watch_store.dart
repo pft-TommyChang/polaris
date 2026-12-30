@@ -92,11 +92,24 @@ class WatchStore {
       _updateView(_hiddenStatusesKey, hidden.toList()..sort());
 
   static const _seenWorkKey = 'seenWork';
+  static const _seenUnassignedKey = 'seenUnassigned';
 
   /// Toolbar counters' items already seen, per "login:kind".
-  Future<Map<String, Set<String>>> loadSeenWork() async {
+  Future<Map<String, Set<String>>> loadSeenWork() => _loadSeen(_seenWorkKey);
+
+  Future<void> saveSeenWork(Map<String, Set<String>> seen) =>
+      _saveSeen(_seenWorkKey, seen);
+
+  /// Watched repos' unassigned issue numbers already seen, per repo key.
+  Future<Map<String, Set<String>>> loadSeenUnassigned() =>
+      _loadSeen(_seenUnassignedKey);
+
+  Future<void> saveSeenUnassigned(Map<String, Set<String>> seen) =>
+      _saveSeen(_seenUnassignedKey, seen);
+
+  Future<Map<String, Set<String>>> _loadSeen(String key) async {
     try {
-      final json = (await _readView())[_seenWorkKey];
+      final json = (await _readView())[key];
       if (json is! Map) return {};
       return {
         for (final MapEntry(:key, :value) in json.entries)
@@ -107,10 +120,10 @@ class WatchStore {
     }
   }
 
-  Future<void> saveSeenWork(Map<String, Set<String>> seen) => _updateView(
-    _seenWorkKey,
-    {for (final MapEntry(:key, :value) in seen.entries) key: value.toList()},
-  );
+  Future<void> _saveSeen(String key, Map<String, Set<String>> seen) =>
+      _updateView(key, {
+        for (final MapEntry(:key, :value) in seen.entries) key: value.toList(),
+      });
 
   Future<void> _updateView(String key, Object value) => _enqueue(
     () async => _write(_viewFile, {...await _readView(), key: value}),

@@ -140,7 +140,7 @@ void main() {
       expect(find.text('GitHub Issue Monitor'), findsNothing);
       for (final label in [
         '1 repo · 3 open issues',
-        'Refreshes every 10 min',
+        'Every 10 min',
       ]) {
         final footerText = find.textContaining(label);
         final text = tester.widget<Text>(footerText);
@@ -490,6 +490,151 @@ void main() {
       'https://github.com/example-user',
     );
   });
+
+  testWidgets(
+    'Dock badge counts new items of the kinds Setting -> Badge picks',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(420, 1600));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      const channel = MethodChannel('polaris/window');
+      int? badge;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        if (call.method == 'setDockBadge') badge = call.arguments as int;
+        return null;
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        ),
+      );
+      var repoIssues = [_issue(1, 'Nobody yet')];
+      final monitor = IssueMonitor(
+        watches: const [IssueWatch.tagged('example/first')],
+        openIssues: (_) async => IssueSnapshot(repoIssues),
+      );
+      const assigned = 'is:open is:issue archived:false assignee:example-user';
+      const review =
+          'is:open is:pr archived:false review-requested:example-user';
+      final github = _GitHubFixture()
+        ..searches.addAll({
+          assigned: {'i1'},
+          review: {'p1'},
+        });
+      final store = _MemoryStore();
+      await tester.pumpWidget(
+        PolarisApp(monitor: monitor, github: github, store: store),
+      );
+      await tester.pumpAndSettle();
+      // What's there at first counts as seen.
+      expect(badge, 0);
+
+      // Two new issues and a new PR: 3.
+      github.searches
+        ..[assigned] = {'i1', 'i2', 'i3'}
+        ..[review] = {'p1', 'p2'};
+      await tester.tap(find.byIcon(Icons.refresh));
+      await tester.pumpAndSettle();
+      expect(badge, 3);
+
+      // Assigned Issues opened from the menu bar: only the PR is left.
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(
+          const MethodCall('menuBarOpen', 'assignedIssues'),
+        ),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+      expect(badge, 1);
+
+      // A new unassigned issue in a watched repo: not counted by default.
+      repoIssues = [_issue(1, 'Nobody yet'), _issue(2, 'Also nobody')];
+      await tester.tap(find.byIcon(Icons.refresh));
+      await tester.pumpAndSettle();
+      expect(badge, 1);
+
+      // Setting → Badge: New Issues on (+1), Action Required off (-1).
+      await tester.tap(find.byIcon(Icons.settings));
+      await tester.pumpAndSettle();
+      Future<void> toggle(NotifyKind kind) async {
+        final tile = find.byKey(ValueKey('setting-badge-${kind.name}'));
+        await tester.scrollUntilVisible(
+          tile,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(tile);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: tile,
+            matching: find.byWidgetPredicate(
+              (widget) => widget is Switch || widget is CupertinoSwitch,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await toggle(NotifyKind.newIssues);
+      expect(badge, 2);
+      await toggle(NotifyKind.actionPrs);
+      expect(store.viewSettings?.badge, {
+        NotifyKind.assignedIssues,
+        NotifyKind.newIssues,
+      });
+      expect(badge, 1);
+
+      // The main switch off: no badge; on again: back.
+      final main = find.byKey(const ValueKey('setting-badge'));
+      Future<void> toggleMain() async {
+        await tester.ensureVisible(main);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: main,
+            matching: find.byWidgetPredicate(
+              (widget) => widget is Switch || widget is CupertinoSwitch,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      // Every row's text starts at the same place, whatever its icon.
+      await tester.ensureVisible(main);
+      await tester.pumpAndSettle();
+      double textLeft(String key, String text) => tester
+          .getTopLeft(
+            find.descendant(
+              of: find.byKey(ValueKey(key)),
+              matching: find.text(text),
+            ),
+          )
+          .dx;
+      final left = textLeft('setting-badge', 'Badge');
+      expect(textLeft('setting-badge-assignedIssues', 'Assigned Issues'), left);
+      expect(textLeft('setting-badge-actionPrs', 'Action Required'), left);
+      expect(textLeft('setting-badge-newIssues', 'New Issues'), left);
+
+      await toggleMain();
+      expect(store.viewSettings?.badgeOn, isFalse);
+      expect(badge, 0);
+      await toggleMain();
+      expect(badge, 1);
+
+      // The card's red badge opened: those count as seen.
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('new-issues')));
+      await tester.pumpAndSettle();
+      expect(badge, 0);
+      expect(store.seenUnassigned['example/first'], {'1', '2'});
+    },
+  );
 
   testWidgets('menu bar mirrors the work counters; Setting picks which', (
     tester,
@@ -2631,6 +2776,14 @@ void main() {
     expect(find.byKey(const ValueKey('reassign-issue-4')), findsNothing);
     expect(find.byKey(const ValueKey('reassign-issue-6')), findsNothing);
     expect(find.text('Batch re-assign 3'), findsOneWidget);
+    // Each row shows its project status.
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('reassign-status-1')),
+        matching: find.text('In review'),
+      ),
+      findsOneWidget,
+    );
 
     // People, in Open Issues' style: avatar pills with counts for who has
     // them now (#1 alice, #5 bob, #2 nobody); the batch follows the list.
@@ -3085,6 +3238,21 @@ class _MemoryStore extends WatchStore {
   @override
   Future<void> saveSeenWork(Map<String, Set<String>> seen) async {
     seenWork = {
+      for (final MapEntry(:key, :value) in seen.entries) key: {...value},
+    };
+  }
+
+  Map<String, Set<String>> seenUnassigned = {};
+
+  @override
+  Future<Map<String, Set<String>>> loadSeenUnassigned() async => {
+    for (final MapEntry(:key, :value) in seenUnassigned.entries)
+      key: {...value},
+  };
+
+  @override
+  Future<void> saveSeenUnassigned(Map<String, Set<String>> seen) async {
+    seenUnassigned = {
       for (final MapEntry(:key, :value) in seen.entries) key: {...value},
     };
   }

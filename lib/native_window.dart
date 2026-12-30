@@ -24,6 +24,15 @@ Future<void> setAlwaysOnTop(bool on) async {
   }
 }
 
+/// The red number on Polaris' Dock icon; 0 removes it.
+Future<void> setDockBadge(int count) async {
+  try {
+    await _channel.invokeMethod('setDockBadge', count);
+  } on MissingPluginException {
+    // Widget tests have no Dock.
+  }
+}
+
 /// Puts a PNG image on the macOS clipboard (right-click → Copy as Image); false
 /// if it couldn't (e.g. in widget tests, with no native window).
 Future<bool> copyImageToClipboard(Uint8List png) async {

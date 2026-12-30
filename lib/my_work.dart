@@ -44,11 +44,15 @@ class MyWork extends ChangeNotifier {
   /// Null until loaded for the current account.
   int? count(WorkKind kind) => _results[kind]?.count;
 
-  bool hasNew(WorkKind kind) {
+  bool hasNew(WorkKind kind) => unseen(kind) > 0;
+
+  /// How many of [kind]'s items light its red dot (not seen yet); 0 for
+  /// kinds without one.
+  int unseen(WorkKind kind) {
     final result = _results[kind];
     final seen = _seen?[_seenKey(kind)];
-    if (!kind.notifies || result == null || seen == null) return false;
-    return result.ids.any((id) => !seen.contains(id));
+    if (!kind.notifies || result == null || seen == null) return 0;
+    return result.ids.where((id) => !seen.contains(id)).length;
   }
 
   String _seenKey(WorkKind kind) => '${_login?.toLowerCase()}:${kind.name}';

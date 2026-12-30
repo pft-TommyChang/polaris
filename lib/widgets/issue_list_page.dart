@@ -113,6 +113,7 @@ class _IssueListPageState extends State<IssueListPage> {
           : index;
     }
 
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final statuses = counts.keys.toList()
       ..sort((a, b) {
         final byRank = rank(a).compareTo(rank(b));
@@ -125,7 +126,11 @@ class _IssueListPageState extends State<IssueListPage> {
           label: status.isEmpty ? 'No status' : status,
           hex: status.statusHex,
           count: counts[status],
-          leading: GitHubStatusIcon(status: status, size: 12),
+          leading: GitHubStatusIcon(
+            status: status,
+            size: 12,
+            color: LabelPill.foregroundFor(status.statusHex, dark: dark),
+          ),
         ),
     ];
   }

@@ -7,6 +7,8 @@ import '../view_settings.dart';
 import 'account_chip.dart';
 import 'filter_bar.dart';
 import 'github_link.dart';
+import 'label_pill.dart';
+import 'status_style.dart';
 import 'toast.dart';
 
 /// A card's In review issues to re-assign ([GitHubIssue.handBack]): opened
@@ -360,7 +362,27 @@ class _IssueTile extends StatelessWidget {
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SizedBox(height: 2),
+          const SizedBox(height: 4),
+          // Its project status, like Open Issues' Status pills.
+          LabelPill(
+            key: ValueKey('reassign-status-${issue.number}'),
+            name: switch (issue.status) {
+              final status? when status.isNotEmpty => status,
+              _ => 'No status',
+            },
+            hex: (issue.status ?? '').statusHex,
+            dark: Theme.of(context).brightness == Brightness.dark,
+            fontSize: 11,
+            leading: GitHubStatusIcon(
+              status: issue.status,
+              size: 12,
+              color: LabelPill.foregroundFor(
+                (issue.status ?? '').statusHex,
+                dark: Theme.of(context).brightness == Brightness.dark,
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
           // Current assignees → after (the creator, or the others with RD
           // taken off).
           Wrap(

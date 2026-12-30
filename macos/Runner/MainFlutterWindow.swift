@@ -57,6 +57,11 @@ class MainFlutterWindow: NSWindow {
         self.level = on ? .floating : .normal
         menuBar.alwaysOnTop = on
         result(nil)
+      // The Dock icon's red number (Setting → Notifications → Dock Badge).
+      case "setDockBadge":
+        let count = call.arguments as? Int ?? 0
+        NSApp.dockTile.badgeLabel = count > 0 ? "\(count)" : nil
+        result(nil)
       case "openNotificationSettings":
         NotificationController.openSettings()
         result(nil)

@@ -38,6 +38,7 @@ class IssueCard extends StatelessWidget {
     this.cardHeight = ViewSettings.defaultCardHeight,
     this.showCounts = false,
     this.onReassign,
+    this.onOpenNewIssues,
     this.qaMembers,
     this.rdMembers,
     this.assignees,
@@ -50,6 +51,9 @@ class IssueCard extends StatelessWidget {
   /// Opens the list of this card's In review issues to hand back to their
   /// QA creators; the tag row's right end shows how many there are.
   final VoidCallback? onReassign;
+
+  /// The red unassigned badge was tapped (they open on GitHub too).
+  final VoidCallback? onOpenNewIssues;
 
   /// QA team logins (lowercase); null until loaded.
   final Set<String>? qaMembers;
@@ -257,7 +261,10 @@ class IssueCard extends StatelessWidget {
                         count: newCount,
                         // On GitHub like the total: no:assignee, every
                         // status (like the count), with the card's tags.
-                        onTap: () => openGitHub(IssueWatch(repository, '').url),
+                        onTap: () {
+                          onOpenNewIssues?.call();
+                          openGitHub(IssueWatch(repository, '').url);
+                        },
                       ),
                     KeyedSubtree(
                       key: const ValueKey('card-count'),

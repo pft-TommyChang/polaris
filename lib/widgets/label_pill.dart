@@ -31,32 +31,49 @@ class LabelPill extends StatelessWidget {
   /// around the pill instead).
   final bool showName;
 
-  @override
-  Widget build(BuildContext context) {
-    final base = Color(
-      int.tryParse('ff${hex ?? '8b949e'}', radix: 16) ?? 0xff8b949e,
-    );
+  static Color _base(String? hex) =>
+      Color(int.tryParse('ff${hex ?? '8b949e'}', radix: 16) ?? 0xff8b949e);
+
+  static double _perceived(Color base) {
     final r = (base.r * 255).round();
     final g = (base.g * 255).round();
     final b = (base.b * 255).round();
-    final perceived = (r * 0.2126 + g * 0.7152 + b * 0.0722) / 255;
+    return (r * 0.2126 + g * 0.7152 + b * 0.0722) / 255;
+  }
 
+  /// Primer dark: [hex] lightened until readable on a dark background.
+  static Color _lightened(Color base) {
+    final hsl = HSLColor.fromColor(base);
+    final lighten = (0.6 - _perceived(base)).clamp(0.0, 1.0);
+    return hsl
+        .withLightness((hsl.lightness + lighten).clamp(0.0, 1.0))
+        .toColor();
+  }
+
+  /// The text color on a [hex] pill: an icon in [leading] uses it too.
+  static Color foregroundFor(String? hex, {required bool dark}) {
+    final base = _base(hex);
+    if (dark) return _lightened(base);
+    return _perceived(base) > 0.453 ? Colors.black : Colors.white;
+  }
+
+  /// [hex] for an icon on the page itself (outside a pill): the pill's
+  /// own color, lightened in dark mode like its text.
+  static Color iconColorFor(String? hex, {required bool dark}) =>
+      dark ? _lightened(_base(hex)) : _base(hex);
+
+  @override
+  Widget build(BuildContext context) {
+    final base = _base(hex);
+    final foreground = foregroundFor(hex, dark: dark);
     final Color background;
-    final Color foreground;
     final Color border;
     if (dark) {
       // Primer dark: translucent fill, text lightened until readable.
-      final hsl = HSLColor.fromColor(base);
-      final lighten = (0.6 - perceived).clamp(0.0, 1.0);
-      final light = hsl
-          .withLightness((hsl.lightness + lighten).clamp(0.0, 1.0))
-          .toColor();
       background = base.withValues(alpha: 0.18);
-      foreground = light;
-      border = light.withValues(alpha: 0.3);
+      border = foreground.withValues(alpha: 0.3);
     } else {
       background = base;
-      foreground = perceived > 0.453 ? Colors.black : Colors.white;
       border = Colors.transparent;
     }
 

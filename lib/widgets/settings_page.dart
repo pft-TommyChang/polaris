@@ -113,16 +113,11 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  /// Setting → Notifications, one section: the main switch, one switch per
-  /// red dot (personal ones, then repo ones), and Send Test.
-  SettingsSection _notificationSection(
-    BuildContext context,
-    ViewSettings value,
-  ) {
+  /// The detail under the name, inside the title: a tile's description
+  /// would split the section into separate cards.
+  Widget _titled(BuildContext context, String title, String detail) {
     final theme = Theme.of(context);
-    // The detail under the name, inside the title: a tile's description
-    // would split the section into separate cards.
-    Widget titled(String title, String detail) => Column(
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(title),
@@ -134,17 +129,40 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ],
     );
+  }
+
+  /// [kind]'s icon: its counter's, or a red ⊕ for the repo cards' badge;
+  /// in an icon-sized box, so every row's text starts at the same place.
+  Widget _kindIcon(BuildContext context, NotifyKind kind) => SizedBox.square(
+    dimension: 24,
+    child: Center(
+      child: switch (kind.work) {
+        final work? => WorkIcon(
+          work,
+          color: WorkCounters.colorOf(work, Theme.of(context).brightness),
+          size: 20,
+        ),
+        null => const Icon(
+          Icons.add_circle_outline,
+          size: 20,
+          color: Color(0xffff3b30),
+        ),
+      },
+    ),
+  );
+
+  /// Setting → Notifications, one section: the main switch, one switch per
+  /// red dot (personal ones, then repo ones), and Send Test.
+  SettingsSection _notificationSection(
+    BuildContext context,
+    ViewSettings value,
+  ) {
+    Widget titled(String title, String detail) =>
+        _titled(context, title, detail);
     SettingsTile kindTile(NotifyKind kind) => SettingsTile.switchTile(
       key: ValueKey('setting-notify-${kind.name}'),
       enabled: value.notificationsOn,
-      leading: switch (kind.work) {
-        final work? => WorkIcon(
-          work,
-          color: WorkCounters.colorOf(work, theme.brightness),
-          size: 18,
-        ),
-        null => const Icon(Icons.fiber_new_outlined, color: Color(0xffff3b30)),
-      },
+      leading: _kindIcon(context, kind),
       title: titled(
         kind.title,
         '${kind.personal ? 'Personal' : 'Repo'} · ${kind.description}',
@@ -185,6 +203,52 @@ class _SettingsPageState extends State<SettingsPage> {
               : null,
           onPressed: _testing ? null : (_) => _sendTestNotification(),
         ),
+      ],
+    );
+  }
+
+  /// Setting → Badge: which new items the Dock icon's red number counts.
+  SettingsSection _badgeSection(BuildContext context, ViewSettings value) {
+    SettingsTile kindTile(NotifyKind kind) => SettingsTile.switchTile(
+      key: ValueKey('setting-badge-${kind.name}'),
+      enabled: value.badgeOn,
+      leading: _kindIcon(context, kind),
+      title: _titled(
+        context,
+        kind.title,
+        kind.personal
+            ? 'Personal · New ones I haven\'t opened yet'
+            : 'Repo · New unassigned issues since I last opened the '
+                  'card\'s red badge',
+      ),
+      initialValue: value.badge.contains(kind),
+      onToggle: (on) => _update(
+        value.copyWith(
+          badge: {
+            for (final other in NotifyKind.values)
+              if (other == kind ? on : value.badge.contains(other)) other,
+          },
+        ),
+      ),
+    );
+    return SettingsSection(
+      title: const Text('Badge'),
+      tiles: [
+        SettingsTile.switchTile(
+          key: const ValueKey('setting-badge'),
+          leading: const Icon(Icons.looks_one_outlined),
+          title: _titled(
+            context,
+            'Badge',
+            'A red number on the Dock icon for new items',
+          ),
+          initialValue: value.badgeOn,
+          onToggle: (on) => _update(value.copyWith(badgeOn: on)),
+        ),
+        for (final kind in NotifyKind.values)
+          if (kind.personal) kindTile(kind),
+        for (final kind in NotifyKind.values)
+          if (!kind.personal) kindTile(kind),
       ],
     );
   }
@@ -483,6 +547,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       ),
       _notificationSection(context, value),
+      _badgeSection(context, value),
       SettingsSection(
         title: const Text('About'),
         tiles: [

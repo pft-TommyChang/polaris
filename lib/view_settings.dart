@@ -42,6 +42,8 @@ class ViewSettings {
     this.alwaysOnTop = false,
     this.notificationsOn = true,
     this.notify = defaultNotify,
+    this.badgeOn = true,
+    this.badge = defaultBadge,
     this.autoUpdate = true,
     this.skippedVersion,
   });
@@ -77,6 +79,13 @@ class ViewSettings {
         for (final name in names) ?NotifyKind.values.asNameMap()[name],
       },
       _ => defaultNotify,
+    },
+    badgeOn: json['badgeOn'] != false,
+    badge: switch (json['badge']) {
+      final List<dynamic> names => {
+        for (final name in names) ?NotifyKind.values.asNameMap()[name],
+      },
+      _ => defaultBadge,
     },
     autoUpdate: json['autoUpdate'] != false,
     skippedVersion: switch (json['skippedVersion']) {
@@ -170,6 +179,16 @@ class ViewSettings {
     NotifyKind.actionPrs,
   };
 
+  /// Setting → Badge's main switch: off, the Dock icon has no red number.
+  final bool badgeOn;
+
+  /// What the Dock icon's red number counts (Setting → Badge), when
+  /// [badgeOn]: new items not seen yet, of these kinds; none, no badge.
+  final Set<NotifyKind> badge;
+
+  /// The personal ones; a repo's unassigned issues are a team's backlog.
+  static const defaultBadge = {NotifyKind.assignedIssues, NotifyKind.actionPrs};
+
   /// Setting → About → Auto Update (the default): checks for a newer
   /// release shortly after launch and daily, and asks to install it.
   final bool autoUpdate;
@@ -211,6 +230,8 @@ class ViewSettings {
     bool? alwaysOnTop,
     bool? notificationsOn,
     Set<NotifyKind>? notify,
+    bool? badgeOn,
+    Set<NotifyKind>? badge,
     bool? autoUpdate,
     String? Function()? skippedVersion,
   }) => ViewSettings(
@@ -226,6 +247,8 @@ class ViewSettings {
     alwaysOnTop: alwaysOnTop ?? this.alwaysOnTop,
     notificationsOn: notificationsOn ?? this.notificationsOn,
     notify: notify ?? this.notify,
+    badgeOn: badgeOn ?? this.badgeOn,
+    badge: badge ?? this.badge,
     autoUpdate: autoUpdate ?? this.autoUpdate,
     skippedVersion: skippedVersion == null
         ? this.skippedVersion
@@ -264,6 +287,11 @@ class ViewSettings {
       for (final kind in NotifyKind.values)
         if (notify.contains(kind)) kind.name,
     ],
+    'badgeOn': badgeOn,
+    'badge': [
+      for (final kind in NotifyKind.values)
+        if (badge.contains(kind)) kind.name,
+    ],
     'autoUpdate': autoUpdate,
     'skippedVersion': ?skippedVersion,
   };
@@ -283,6 +311,8 @@ class ViewSettings {
       other.alwaysOnTop == alwaysOnTop &&
       other.notificationsOn == notificationsOn &&
       setEquals(other.notify, notify) &&
+      other.badgeOn == badgeOn &&
+      setEquals(other.badge, badge) &&
       other.autoUpdate == autoUpdate &&
       other.skippedVersion == skippedVersion;
 
@@ -307,6 +337,8 @@ class ViewSettings {
     alwaysOnTop,
     notificationsOn,
     Object.hashAllUnordered(notify),
+    badgeOn,
+    Object.hashAllUnordered(badge),
     autoUpdate,
     skippedVersion,
   );

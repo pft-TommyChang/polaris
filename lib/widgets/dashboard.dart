@@ -11,6 +11,7 @@ import '../issue_monitor.dart';
 import '../my_work.dart';
 import '../native_window.dart';
 import '../role_teams.dart';
+import '../seen_unassigned.dart';
 import '../view_settings.dart';
 import '../watch_store.dart';
 import 'account_chip.dart';
@@ -105,8 +106,15 @@ class _DashboardState extends State<Dashboard> {
     _loadWork();
     _work.addListener(_syncMenuBar);
     widget.settings.addListener(_syncMenuBar);
+    _work.addListener(_syncDockBadge);
+    widget.settings.addListener(_syncDockBadge);
+    widget.monitor.addListener(_followUnassigned);
+    _seenUnassigned
+      ..addListener(_syncDockBadge)
+      ..load();
     onMenuBarOpen(_openWorkNamed);
     _syncMenuBar();
+    _syncDockBadge();
     _work.onNew = _notifyWork;
     widget.monitor.onNewUnassigned = _notifyNewIssues;
     onNotificationOpen(_openNotification);
@@ -128,6 +136,9 @@ class _DashboardState extends State<Dashboard> {
     widget.monitor.removeListener(_watchSignIn);
     widget.monitor.removeListener(_followRefresh);
     widget.settings.removeListener(_syncMenuBar);
+    widget.settings.removeListener(_syncDockBadge);
+    widget.monitor.removeListener(_followUnassigned);
+    _seenUnassigned.dispose();
     onMenuBarOpen(null);
     onNotificationOpen(null);
     onMenuBarCheckUpdates(null);
@@ -136,6 +147,7 @@ class _DashboardState extends State<Dashboard> {
     widget.monitor.onNewUnassigned = null;
     _lifecycle.dispose();
     updateMenuBar(const []);
+    setDockBadge(0);
     _work.dispose();
     widget.settings.removeListener(_useRoleTeams);
     _signInCheck?.cancel();
@@ -283,6 +295,14 @@ class _DashboardState extends State<Dashboard> {
       _work.markSeen(work);
       _recheckWork = true;
     }
+    // New Issues: the URL names the repo (github.com/owner/repo/…).
+    if (tap.url?.pathSegments case [
+      final owner,
+      final name,
+      ...,
+    ] when tap.kind == NotifyKind.newIssues.name) {
+      _markUnassignedSeen('$owner/$name'.toLowerCase());
+    }
     if (tap.url case final url?) openGitHubLink(context, widget.github, url);
   }
 
@@ -319,6 +339,45 @@ class _DashboardState extends State<Dashboard> {
     if (shown == _menuBarShown) return;
     _menuBarShown = shown;
     updateMenuBar(entries, spacing: settings.menuBarSpacing, star: star);
+  }
+
+  /// Watched repos' unassigned issues already seen (Setting → Badge → New
+  /// Issues).
+  late final _seenUnassigned = SeenUnassigned(widget.store);
+
+  /// Cards (re)loaded: a repo's first load sets what's seen; the badge
+  /// follows.
+  void _followUnassigned() {
+    _seenUnassigned.baseline(widget.monitor.repositories);
+    _syncDockBadge();
+  }
+
+  /// A card's red badge or a New Issues notification: [repoKey]'s
+  /// unassigned issues were looked at.
+  void _markUnassignedSeen(String repoKey) {
+    for (final repo in widget.monitor.repositories) {
+      if (repo.watch.repoKey == repoKey) _seenUnassigned.markSeen(repo);
+    }
+  }
+
+  /// What the Dock badge shows now; sent only when it changes.
+  int? _dockBadgeShown;
+
+  /// The Dock icon's red number: new items not seen yet, of the kinds
+  /// Setting → Badge picks; gone at 0.
+  void _syncDockBadge() {
+    final settings = widget.settings.value;
+    var count = 0;
+    for (final kind
+        in settings.badgeOn ? settings.badge : const <NotifyKind>{}) {
+      count += switch (kind.work) {
+        final work? => _work.unseen(work),
+        null => _seenUnassigned.unseen(widget.monitor.repositories),
+      };
+    }
+    if (count == _dockBadgeShown) return;
+    _dockBadgeShown = count;
+    setDockBadge(count);
   }
 
   void _watchSignIn() {
@@ -619,6 +678,7 @@ class _DashboardState extends State<Dashboard> {
             qaMembers: _roleTeams.members(TeamRole.qa),
             rdMembers: _roleTeams.members(TeamRole.rd),
             assignees: roleMembers,
+            onOpenNewIssues: () => _markUnassignedSeen(repoKey),
             onReassign: () => Navigator.of(context).push<void>(
               MaterialPageRoute<void>(
                 builder: (_) => ReassignPage(
@@ -736,7 +796,7 @@ class _DashboardState extends State<Dashboard> {
             final lastRefresh = monitor.lastCompleteRefresh;
             final intervalLabel = switch (monitor.interval) {
               null => 'Auto-refresh off',
-              final interval => 'Refreshes every ${interval.inMinutes} min',
+              final interval => 'Every ${interval.inMinutes} min',
             };
             final localizations = MaterialLocalizations.of(context);
             final labelTime = lastRefresh == null
