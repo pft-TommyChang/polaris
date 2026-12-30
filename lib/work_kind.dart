@@ -5,6 +5,8 @@ enum WorkKind {
   assignedIssues(
     'Assigned Issues',
     menuTitle: 'Issues Assigned to Me',
+    shortTitle: 'Assigned Issues',
+    description: 'Open issues assigned to me',
     notifies: true,
   ),
 
@@ -12,18 +14,35 @@ enum WorkKind {
   actionPrs(
     'Action Required PRs',
     menuTitle: 'PRs Needing My Action',
+    shortTitle: 'Action Required',
+    description: 'PRs assigned to me or waiting for my review',
     notifies: true,
   ),
 
   /// Open PRs I opened.
-  createdPrs('Created PRs', menuTitle: 'My Pull Requests');
+  createdPrs(
+    'Created PRs',
+    menuTitle: 'My Pull Requests',
+    shortTitle: 'My PRs',
+    description: 'Open PRs I created',
+  );
 
-  const WorkKind(this.title, {required this.menuTitle, this.notifies = false});
+  const WorkKind(
+    this.title, {
+    required this.menuTitle,
+    required this.shortTitle,
+    required this.description,
+    this.notifies = false,
+  });
 
   final String title;
 
   /// In the menu bar item's menu, said from the user's side.
   final String menuTitle;
+
+  /// Setting → Menu Bar: a short name, with [description] below it.
+  final String shortTitle;
+  final String description;
 
   /// Shows a red dot while it has items not yet seen.
   final bool notifies;

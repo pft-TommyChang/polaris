@@ -801,11 +801,18 @@ class _DashboardState extends State<Dashboard> {
                           // Like Sirius' bottom bar: Watches list, Settings.
                           for (final (icon, tip, onTap) in [
                             (
-                              Icons.visibility_outlined,
+                              CustomPaint(
+                                size: const Size.square(22),
+                                painter: _FolderPlusPainter(onFooter),
+                              ),
                               'Watches',
                               _openWatches,
                             ),
-                            (Icons.settings, 'Settings', _openSettings),
+                            (
+                              Icon(Icons.settings, size: 22, color: onFooter),
+                              'Settings',
+                              _openSettings,
+                            ),
                           ]) ...[
                             const SizedBox(width: 12),
                             Tooltip(
@@ -815,7 +822,7 @@ class _DashboardState extends State<Dashboard> {
                                 radius: 18,
                                 child: Padding(
                                   padding: const EdgeInsets.all(2),
-                                  child: Icon(icon, size: 22, color: onFooter),
+                                  child: icon,
                                 ),
                               ),
                             ),
@@ -1011,4 +1018,49 @@ class _CardPagerState extends State<_CardPager> {
       ],
     );
   }
+}
+
+/// Lucide's "folder-plus" icon (ISC license), drawn from its 24 × 24 paths:
+/// a folder outline with a "+" inside.
+class _FolderPlusPainter extends CustomPainter {
+  const _FolderPlusPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 24, size.height / 24);
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    // M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9
+    // L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z
+    const corner = Radius.circular(2);
+    final folder = Path()
+      ..moveTo(20, 20)
+      ..arcToPoint(const Offset(22, 18), radius: corner, clockwise: false)
+      ..lineTo(22, 8)
+      ..arcToPoint(const Offset(20, 6), radius: corner, clockwise: false)
+      ..lineTo(12.1, 6)
+      ..arcToPoint(const Offset(10.41, 5.1), radius: corner)
+      ..lineTo(9.6, 3.9)
+      ..arcToPoint(const Offset(7.93, 3), radius: corner, clockwise: false)
+      ..lineTo(4, 3)
+      ..arcToPoint(const Offset(2, 5), radius: corner, clockwise: false)
+      ..lineTo(2, 18)
+      ..arcToPoint(const Offset(4, 20), radius: corner, clockwise: false)
+      ..close();
+    canvas
+      ..drawPath(folder, stroke)
+      // M12 10v6 / M9 13h6
+      ..drawLine(const Offset(12, 10), const Offset(12, 16), stroke)
+      ..drawLine(const Offset(9, 13), const Offset(15, 13), stroke);
+  }
+
+  @override
+  bool shouldRepaint(_FolderPlusPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

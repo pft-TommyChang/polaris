@@ -239,7 +239,20 @@ class _SettingsPageState extends State<SettingsPage> {
                 color: WorkCounters.colorOf(kind, Theme.of(context).brightness),
                 size: 18,
               ),
-              title: Text(kind.menuTitle),
+              // The detail under the name, inside the title: a tile's
+              // description would split the section into separate cards.
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(kind.shortTitle),
+                  Text(
+                    kind.description,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
               initialValue: value.menuBar.contains(kind),
               onToggle: (show) => _update(
                 value.copyWith(

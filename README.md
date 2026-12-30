@@ -31,7 +31,7 @@ Polaris 透過本機的 `gh` 查詢 GitHub，也不另外保存你的帳號密�
 
 ### 1. 新增監控
 
-第一次開啟時，按畫面中間的 **Add Watch**（或右下角 👁 **Watches** → **+**），搜尋並選擇要監控的 Repo 即可儲存。Polaris 會抓取該 Repo 的全部 open issues。
+第一次開啟時，按畫面中間的 **Add Watch**（或右下角資料夾＋圖示 **Watches** → **+**），搜尋並選擇要監控的 Repo 即可儲存。Polaris 會抓取該 Repo 的全部 open issues。
 
 ### 2. 看懂卡片
 
@@ -100,7 +100,7 @@ RD 修好、把狀態改成 In review 之後，QA 開的單要交回開單的 QA
 | --- | --- |
 | Theme | 外觀：System（跟隨 macOS）、Light 或 Dark |
 | Status | 要顯示哪些狀態的 Issue，預設全部顯示 |
-| Menu Bar | 哪些數字要顯示在 macOS 選單列：Issues Assigned to Me、PRs Needing My Action、My Pull Requests。預設前兩個；全部關閉就不顯示選單列圖示 |
+| Menu Bar | 哪些數字要顯示在 macOS 選單列：Assigned Issues（指派給你的 Issue）、Action Required（指派給你或等你 Review 的 PR）、My PRs（你開的 PR）。預設前兩個；全部關閉就不顯示選單列圖示 |
 | Refresh Time | 自動更新間隔：5 / 10 / 30 / 60 分鐘，或關閉。預設 10 分鐘 |
 | Card Height | 卡片高度 |
 | Full Page | 一頁只顯示一張卡片，用 ← / → 或觸控板滑動切換，適合掛在大螢幕上 |
@@ -108,7 +108,7 @@ RD 修好、把狀態改成 In review 之後，QA 開的單要交回開單的 QA
 | Teams | 各角色對應的 GitHub team（格式 `organization/team`，可以多個）。預設 RD：`perfect-corp/app-ap`、`perfect-corp/app-ai`；PM：`perfect-corp/pm`；QA：`perfect-corp/qa`。工具列的角色按鈕會用到；QA 也用在 Re-assign |
 | Check for updates | 在 About 區：向 GitHub 查最新版本，有新版會顯示版本號，按 **Open release page** 前往下載頁 |
 
-監控清單可以從右下角 👁 **Watches** 編輯或刪除。
+監控清單可以從右下角資料夾＋圖示 **Watches** 編輯或刪除。
 
 ## 常見問題
 

@@ -151,8 +151,10 @@ final class MenuBarController: NSObject {
 
   /// "◉ 0 ⤴ 1": icon, a 4 pt gap, the count; [spacing] before the next.
   private func barTitle(_ inBar: [[String: Any]], spacing: CGFloat) -> NSAttributedString {
+    // The menu bar's own font and size, like other apps' text there, with
+    // even-width digits so the next icon doesn't shift as counts change.
     let font = NSFont.monospacedDigitSystemFont(
-      ofSize: NSFont.systemFontSize, weight: .medium)
+      ofSize: NSFont.menuBarFont(ofSize: 0).pointSize, weight: .regular)
     let title = NSMutableAttributedString()
     for (index, entry) in inBar.enumerated() {
       title.append(attachment(icon(entry, size: Self.barIconSize), font: font))
