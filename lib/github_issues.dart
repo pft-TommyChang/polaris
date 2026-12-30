@@ -188,6 +188,10 @@ Uri withAssigneesQuery(Uri url, Iterable<String>? logins) {
 
 typedef GitHubUser = ({String login, String? avatarUrl});
 
+/// A notifications check: whether anything changed since [etag] was read,
+/// the tag to send next time, and how long GitHub asks to wait.
+typedef NotificationsCheck = ({bool changed, String? etag, Duration wait});
+
 /// Search results: how many match, and the matched items' ids.
 typedef SearchResult = ({int count, Set<String> ids});
 
@@ -610,6 +614,59 @@ class GitHubIssues {
     final ids = {for (final page in pages) ...page.ids};
     final largest = pages.fold(0, (most, page) => max(most, page.total));
     return (count: max(ids.length, largest), ids: ids);
+  }
+
+  /// Whether the account's GitHub notifications changed since the check
+  /// that returned [etag] (null: first check, counts as changed). An
+  /// unchanged answer (304) is free: it doesn't use the rate limit, so this
+  /// can run every minute like Gitify.
+  Future<NotificationsCheck> notificationsChanged(String? etag) async {
+    final cli = _findCli();
+    final ProcessResult result;
+    try {
+      result = await Process.run(
+        cli,
+        [
+          'api',
+          '--hostname',
+          'github.com',
+          '--include',
+          if (etag != null) ...['-H', 'If-None-Match: $etag'],
+          'notifications',
+        ],
+        environment: const {'GH_PROMPT_DISABLED': '1'},
+      ).timeout(const Duration(seconds: 30));
+    } on ProcessException {
+      throw const GitHubFailure(
+        'Unable to start GitHub CLI (gh).',
+        summary: 'GitHub CLI (gh) failed to start',
+        problem: GitHubProblem.ghBroken,
+      );
+    } on TimeoutException {
+      throw const GitHubFailure(
+        'GitHub request timed out. Please refresh.',
+        summary: 'GitHub request timed out',
+      );
+    }
+    final output = result.stdout as String;
+    final status = int.tryParse(
+      RegExp(r'^HTTP/\S+ (\d{3})').firstMatch(output)?.group(1) ?? '',
+    );
+    // gh exits with an error on 304, so the status line decides.
+    if (status != 200 && status != 304) {
+      throw GitHubFailure.fromOutput(result.stderr as String);
+    }
+    String? header(String name) => RegExp(
+      '^$name:\\s*(.+?)\\s*\$',
+      caseSensitive: false,
+      multiLine: true,
+    ).firstMatch(output)?.group(1);
+    final seconds = int.tryParse(header('X-Poll-Interval') ?? '') ?? 60;
+    return (
+      changed: status == 200,
+      etag: header('ETag') ?? etag,
+      wait: Duration(seconds: max(seconds, 60)),
+    );
   }
 
   /// The newest published (non-draft, non-prerelease) release.

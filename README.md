@@ -100,7 +100,7 @@ RD 修好、把狀態改成 In review 之後，QA 開的單要交回開單的 QA
 | --- | --- |
 | Theme | 外觀：System（跟隨 macOS）、Light 或 Dark |
 | Status | 要顯示哪些狀態的 Issue，預設全部顯示 |
-| Menu Bar | 哪些數字要顯示在 macOS 選單列：Assigned Issues、Action Required PRs、Created PRs。預設前兩個；全部關閉就不顯示選單列圖示 |
+| Menu Bar | 哪些數字要顯示在 macOS 選單列：Issues Assigned to Me、PRs Needing My Action、My Pull Requests。預設前兩個；全部關閉就不顯示選單列圖示 |
 | Refresh Time | 自動更新間隔：5 / 10 / 30 / 60 分鐘，或關閉。預設 10 分鐘 |
 | Card Height | 卡片高度 |
 | Full Page | 一頁只顯示一張卡片，用 ← / → 或觸控板滑動切換，適合掛在大螢幕上 |

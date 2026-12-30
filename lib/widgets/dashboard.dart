@@ -100,6 +100,7 @@ class _DashboardState extends State<Dashboard> {
     widget.settings.addListener(_syncMenuBar);
     onMenuBarOpen(_openWorkNamed);
     _syncMenuBar();
+    _lifecycle; // starts listening
     widget.settings.addListener(_useRoleTeams);
   }
 
@@ -112,6 +113,7 @@ class _DashboardState extends State<Dashboard> {
     widget.monitor.removeListener(_followRefresh);
     widget.settings.removeListener(_syncMenuBar);
     onMenuBarOpen(null);
+    _lifecycle.dispose();
     updateMenuBar(const []);
     _work.dispose();
     widget.settings.removeListener(_useRoleTeams);
@@ -128,11 +130,14 @@ class _DashboardState extends State<Dashboard> {
     _wasRefreshing = refreshing;
   }
 
-  /// Reloads the work counters for the signed-in account (if any).
+  /// Reloads the work counters for the signed-in account (if any), and
+  /// from then on reloads them whenever its notifications change.
   Future<void> _loadWork() async {
     try {
       final user = await _account;
-      if (mounted) await _work.refresh(user.login);
+      if (!mounted) return;
+      await _work.refresh(user.login);
+      _work.watchNotifications();
     } on Exception {
       return; // signed out or offline: keep what's shown
     }
@@ -144,8 +149,22 @@ class _DashboardState extends State<Dashboard> {
     final login = _work.login;
     if (login == null || !mounted) return;
     _work.markSeen(kind);
+    _recheckWork = true;
     openGitHubLink(context, widget.github, kind.url(login));
   }
+
+  /// Set when a counter was opened on GitHub: the user may act there (close
+  /// an issue, merge a PR) without GitHub notifying them of their own
+  /// change, so the counts reload once they come back to Polaris.
+  bool _recheckWork = false;
+
+  late final _lifecycle = AppLifecycleListener(
+    onResume: () {
+      if (!_recheckWork) return;
+      _recheckWork = false;
+      _loadWork();
+    },
+  );
 
   void _openWorkNamed(String name) {
     if (WorkKind.values.asNameMap()[name] case final kind?) _openWork(kind);

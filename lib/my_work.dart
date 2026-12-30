@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import 'github_issues.dart';
@@ -22,6 +24,11 @@ class MyWork extends ChangeNotifier {
   int _generation = 0;
   bool _disposed = false;
 
+  /// Notifications check (see [watchNotifications]): its next run, and the
+  /// tag of the last answer.
+  Timer? _watch;
+  String? _etag;
+
   /// The account the counts are for; null until one has loaded.
   String? get login => _login;
 
@@ -41,6 +48,7 @@ class MyWork extends ChangeNotifier {
   Future<void> refresh(String login) async {
     if (login != _login) {
       _login = login;
+      _etag = null;
       _results.clear();
       _notify();
     }
@@ -64,6 +72,37 @@ class MyWork extends ChangeNotifier {
     ]);
   }
 
+  /// Checks the account's GitHub notifications now and then every minute
+  /// (or as GitHub asks), like Gitify; when they change (assigned, review
+  /// requested, a PR merged…) the counts reload at once instead of waiting
+  /// for the next refresh. Unchanged checks don't use the rate limit. Only
+  /// these counts reload, never the cards.
+  void watchNotifications() {
+    if (_watch == null) unawaited(_checkNotifications());
+  }
+
+  Future<void> _checkNotifications() async {
+    _watch = Timer(const Duration(days: 1), () {}); // running
+    var wait = const Duration(minutes: 1);
+    final login = _login;
+    if (login != null) {
+      try {
+        final first = _etag == null;
+        final check = await github.notificationsChanged(_etag);
+        if (_disposed || login != _login) return;
+        _etag = check.etag;
+        wait = check.wait;
+        // The first answer only sets the baseline.
+        if (check.changed && !first) await refresh(login);
+      } on Exception {
+        // Offline or signed out: try again next time.
+      }
+    }
+    if (_disposed) return;
+    _watch?.cancel();
+    _watch = Timer(wait, _checkNotifications);
+  }
+
   /// The user looked at [kind]'s items: its dot goes out.
   void markSeen(WorkKind kind) {
     final result = _results[kind];
@@ -83,6 +122,7 @@ class MyWork extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _watch?.cancel();
     super.dispose();
   }
 }

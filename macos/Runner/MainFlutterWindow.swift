@@ -193,7 +193,11 @@ final class MenuBarController: NSObject {
         return Self.color(argb: entry[dark ? "darkColor" : "lightColor"] as? Int ?? 0)
       } : NSColor.labelColor
     let base: NSImage
-    if entry["id"] as? String == "assignedIssues" {
+    // Issues: GitHub's open-issue ring. PRs waiting on me: its PR mark. My
+    // PRs: the PR mark with a "+". The PR marks fill their square, so half
+    // a point smaller looks as big as the ring.
+    switch entry["id"] as? String {
+    case "assignedIssues":
       let config = NSImage.SymbolConfiguration(pointSize: size, weight: .bold)
         .applying(NSImage.SymbolConfiguration(paletteColors: [color]))
       base =
@@ -201,8 +205,10 @@ final class MenuBarController: NSObject {
           systemSymbolName: "smallcircle.filled.circle",
           accessibilityDescription: entry["title"] as? String
         )?.withSymbolConfiguration(config) ?? NSImage()
-    } else {
-      base = Self.pullRequestIcon(color: color, size: size + 1)
+    case "actionPrs":
+      base = Self.pullRequestIcon(color: color, size: size - 0.5)
+    default:
+      base = Self.pullRequestIcon(color: color, size: size - 0.5, created: true)
     }
     guard entry["unseen"] as? Bool == true else { return base }
     let dot = NSImage(size: base.size, flipped: false) { rect in
@@ -219,7 +225,10 @@ final class MenuBarController: NSObject {
 
   /// GitHub's pull-request mark, as the app draws it (work_counters.dart's
   /// PullRequestIconPainter): no SF Symbol looks like it.
-  private static func pullRequestIcon(color: NSColor, size: CGFloat) -> NSImage {
+  /// [created]: a "+" for the bottom-right ring (Created PRs).
+  private static func pullRequestIcon(
+    color: NSColor, size: CGFloat, created: Bool = false
+  ) -> NSImage {
     NSImage(size: NSSize(width: size, height: size), flipped: true) { rect in
       let scale = rect.width / 16
       let transform = NSAffineTransform()
@@ -237,13 +246,22 @@ final class MenuBarController: NSObject {
       }
       ring(4, 3.25)
       ring(4, 12.75)
-      ring(12, 12.75)
+      if created {
+        let plus = NSBezierPath()
+        plus.move(to: NSPoint(x: 12, y: 10.5))
+        plus.line(to: NSPoint(x: 12, y: 15))
+        plus.move(to: NSPoint(x: 9.75, y: 12.75))
+        plus.line(to: NSPoint(x: 14.25, y: 12.75))
+        stroke(plus)
+      } else {
+        ring(12, 12.75)
+      }
       let branch = NSBezierPath()
       branch.move(to: NSPoint(x: 4, y: 5.15))
       branch.line(to: NSPoint(x: 4, y: 10.85))
       stroke(branch)
       let back = NSBezierPath()
-      back.move(to: NSPoint(x: 12, y: 10.85))
+      back.move(to: NSPoint(x: 12, y: created ? 8.5 : 10.85))
       back.line(to: NSPoint(x: 12, y: 6))
       back.curve(
         to: NSPoint(x: 9.25, y: 3.25), controlPoint1: NSPoint(x: 12, y: 4.5),

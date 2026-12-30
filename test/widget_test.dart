@@ -605,6 +605,53 @@ void main() {
     expect(store.viewSettings?.menuBar, isEmpty);
   });
 
+  testWidgets('work counters reload on new notifications and on return', (
+    tester,
+  ) async {
+    final monitor = IssueMonitor(
+      watches: const [IssueWatch.tagged('example/first')],
+      openIssues: (_) async => const IssueSnapshot([]),
+    );
+    const assigned = 'is:open is:issue archived:false assignee:example-user';
+    final github = _GitHubFixture()..searches[assigned] = {'i1'};
+    await tester.pumpWidget(
+      PolarisApp(monitor: monitor, github: github, store: _MemoryStore()),
+    );
+    await tester.pumpAndSettle();
+    Finder assignedCount(String count) => find.descendant(
+      of: find.byKey(const ValueKey('work-assignedIssues')),
+      matching: find.text(count),
+    );
+    expect(assignedCount('1'), findsOneWidget);
+    // The first check only sets the baseline.
+    expect(github.notificationChecks, 1);
+
+    // Assigned on GitHub: no notification yet, nothing reloads.
+    github.searches[assigned] = {'i1', 'i2'};
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pumpAndSettle();
+    expect(github.notificationChecks, 2);
+    expect(assignedCount('1'), findsOneWidget);
+
+    // Its notification arrives: the next minute's check reloads the counts,
+    // long before the 10-minute refresh.
+    github.notifications++;
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pumpAndSettle();
+    expect(assignedCount('2'), findsOneWidget);
+
+    // Opened on GitHub, closed there by the user (no notification for
+    // their own change): coming back to Polaris reloads.
+    await tester.tap(find.byKey(const ValueKey('work-assignedIssues')));
+    await tester.pumpAndSettle();
+    github.searches[assigned] = {'i2'};
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(assignedCount('1'), findsOneWidget);
+  });
+
   testWidgets('the login shows in full or not at all', (tester) async {
     final monitor = IssueMonitor(
       watches: const [IssueWatch.tagged('example/first')],
@@ -2749,6 +2796,22 @@ class _GitHubFixture extends GitHubIssues {
   /// Search results by query, for the toolbar's work counters; none unless
   /// a test sets them.
   final searches = <String, Set<String>>{};
+
+  /// The account's notifications "version": bumping it makes the next
+  /// notifications check report a change.
+  var notifications = 0;
+  var notificationChecks = 0;
+
+  @override
+  Future<NotificationsCheck> notificationsChanged(String? etag) async {
+    notificationChecks++;
+    final current = 'v$notifications';
+    return (
+      changed: etag != current,
+      etag: current,
+      wait: const Duration(minutes: 1),
+    );
+  }
 
   @override
   Future<SearchResult> searchAll(List<String> queries) async {

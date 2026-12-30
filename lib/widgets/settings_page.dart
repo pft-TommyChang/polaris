@@ -239,7 +239,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 color: WorkCounters.colorOf(kind, Theme.of(context).brightness),
                 size: 18,
               ),
-              title: Text(kind.title),
+              title: Text(kind.menuTitle),
               initialValue: value.menuBar.contains(kind),
               onToggle: (show) => _update(
                 value.copyWith(
