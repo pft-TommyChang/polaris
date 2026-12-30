@@ -60,8 +60,11 @@ class LabelPill extends StatelessWidget {
       border = Colors.transparent;
     }
 
+    // One line; a long name ends in "…" where its pill is given a width.
     final label = Text(
       name,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
       style: TextStyle(
         color: foreground,
         fontSize: fontSize,
@@ -91,7 +94,8 @@ class LabelPill extends StatelessWidget {
                 ?leading,
                 if (showName) ...[
                   if (leading != null) const SizedBox(width: 4),
-                  label,
+                  // Shrinks (ends in "…") so the count always shows.
+                  Flexible(child: label),
                 ],
                 if (count != null) ...[
                   const SizedBox(width: 4),

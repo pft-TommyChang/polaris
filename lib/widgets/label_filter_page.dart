@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../github_issues.dart';
+import 'label_pill.dart';
 import 'toast.dart';
 
 /// One row on [LabelFilterPage]. `''` is the "No labels" entry.
@@ -304,42 +305,22 @@ class _LabelFilterPageState extends State<LabelFilterPage> {
       controlAffinity: ListTileControlAffinity.leading,
       value: checked,
       onChanged: (_) => _toggle(label),
-      title: Row(
-        children: [
-          Container(
-            width: 10,
-            height: 10,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: label.isEmpty
-                  ? Colors.transparent
-                  : _hexColor(option.color),
-              border: label.isEmpty
-                  ? Border.all(color: scheme.onSurfaceVariant)
-                  : null,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              label.isEmpty ? 'No labels' : label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 14,
-                fontStyle: label.isEmpty ? FontStyle.italic : FontStyle.normal,
-              ),
-            ),
-          ),
-        ],
+      // The tag itself as a pill with its count inside, like Open Issues'
+      // tag row; "No labels" a plain gray one.
+      title: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: LabelPill(
+          name: label.isEmpty ? 'No labels' : label,
+          hex: label.isEmpty ? null : option.color,
+          dark: Theme.of(context).brightness == Brightness.dark,
+          fontSize: 12,
+          count: option.count,
+        ),
       ),
       secondary: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (option.count case final count?)
-            Text('$count', style: TextStyle(color: scheme.onSurfaceVariant)),
           if (widget.onAddWatch != null) ...[
-            const SizedBox(width: 4),
             _CardButton(
               key: ValueKey('add-card-$label'),
               added: _carded.contains(label),
@@ -352,8 +333,8 @@ class _LabelFilterPageState extends State<LabelFilterPage> {
   }
 }
 
-/// "+Card" on a tag row; "✓Card", filled, once that tag has a card.
-/// Still pressable then: the same repo and tag may get another card.
+/// A tag row's new-card button: an add icon, or ✓ once that tag has a
+/// card. Still pressable then: the same repo and tag may get another card.
 class _CardButton extends StatelessWidget {
   const _CardButton({super.key, required this.added, required this.onPressed});
 
@@ -362,27 +343,20 @@ class _CardButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Sized to its content: small icon right against the label.
-    const style = ButtonStyle(
-      // Standard density: on desktop the default compact density would
-      // shave the 24 px height down.
-      visualDensity: VisualDensity.standard,
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      minimumSize: WidgetStatePropertyAll(Size(0, 24)),
-      padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 7)),
-      textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12)),
+    // A plain icon, not a pill: the tags on the left are the pills.
+    final scheme = Theme.of(context).colorScheme;
+    return IconButton(
+      tooltip: added ? 'Has a card · add another' : 'New card for this tag',
+      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+      padding: EdgeInsets.zero,
+      onPressed: onPressed,
+      icon: Icon(
+        added ? Icons.check : Icons.library_add_outlined,
+        size: 18,
+        color: added ? scheme.primary : scheme.onSurfaceVariant,
+      ),
     );
-    final child = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(added ? Icons.check : Icons.add, size: 12),
-        const SizedBox(width: 1),
-        const Text('Card'),
-      ],
-    );
-    return added
-        ? FilledButton.tonal(style: style, onPressed: onPressed, child: child)
-        : OutlinedButton(style: style, onPressed: onPressed, child: child);
   }
 }
 
@@ -409,6 +383,3 @@ class _SectionHeader extends StatelessWidget {
     );
   }
 }
-
-Color _hexColor(String? hex) =>
-    Color(int.tryParse('ff${hex ?? '8b949e'}', radix: 16) ?? 0xff8b949e);
