@@ -25,6 +25,7 @@ import 'settings_page.dart';
 import 'role_filter_button.dart';
 import 'status_style.dart';
 import 'toast.dart';
+import 'update_flow.dart';
 import 'watches_page.dart';
 import 'work_counters.dart';
 
@@ -103,6 +104,7 @@ class _DashboardState extends State<Dashboard> {
     _work.onNew = _notifyWork;
     widget.monitor.onNewUnassigned = _notifyNewIssues;
     onNotificationOpen(_openNotification);
+    onMenuBarCheckUpdates(_checkForUpdates);
     _lifecycle; // starts listening
     widget.settings.addListener(_useRoleTeams);
   }
@@ -117,6 +119,7 @@ class _DashboardState extends State<Dashboard> {
     widget.settings.removeListener(_syncMenuBar);
     onMenuBarOpen(null);
     onNotificationOpen(null);
+    onMenuBarCheckUpdates(null);
     widget.monitor.onNewUnassigned = null;
     _lifecycle.dispose();
     updateMenuBar(const []);
@@ -173,6 +176,20 @@ class _DashboardState extends State<Dashboard> {
 
   void _openWorkNamed(String name) {
     if (WorkKind.values.asNameMap()[name] case final kind?) _openWork(kind);
+  }
+
+  bool _checkingForUpdates = false;
+
+  /// Check for Updates… from the menu bar item's menu: Setting → About's
+  /// check and dialogs, over whatever page is open. Once at a time.
+  Future<void> _checkForUpdates() async {
+    if (_checkingForUpdates || !mounted) return;
+    _checkingForUpdates = true;
+    try {
+      await checkForUpdates(context, widget.github);
+    } finally {
+      _checkingForUpdates = false;
+    }
   }
 
   /// A personal red dot lit with new items: a notification, if Setting →

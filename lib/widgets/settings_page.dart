@@ -8,12 +8,11 @@ import 'package:settings_ui/settings_ui.dart';
 import '../github_issues.dart';
 import '../issue_monitor.dart';
 import '../native_window.dart';
-import '../updater.dart';
 import '../view_settings.dart';
 import '../work_kind.dart';
-import 'github_link.dart';
 import 'status_style.dart';
 import 'toast.dart';
+import 'update_flow.dart';
 import 'work_counters.dart';
 
 /// Settings, laid out like Sirius' setting page (settings_ui, macOS style).
@@ -51,143 +50,18 @@ class _SettingsPageState extends State<SettingsPage> {
 
   bool _checking = false;
 
-  /// Asks GitHub for Polaris' latest release and says whether it's newer,
-  /// with a way to its release page either way.
+  /// Setting → About → Check for updates, with a spinner on the row
+  /// while it asks GitHub.
   Future<void> _checkForUpdates(GitHubIssues github) async {
     setState(() => _checking = true);
-    String title;
-    String message;
-    Uri page = Uri.https('github.com', '/$polarisRepository/releases');
-    var newer = false;
-    GitHubRelease? release;
-    try {
-      final (current, latest) = await (
-        _info.then((info) => info.version),
-        github.latestRelease(polarisRepository),
-      ).wait;
-      release = latest;
-      page = latest.url;
-      newer = compareVersions(latest.version, current) > 0;
-      title = newer ? 'Polaris ${latest.version} is available' : 'Up to date';
-      message = newer
-          ? 'You have $current. Install it now: Polaris restarts with the '
-                'new version, without the "unidentified developer" warning.'
-          : 'Polaris $current is the latest version.';
-    } on ParallelWaitError<(String?, GitHubRelease?), dynamic> catch (error) {
-      title = "Couldn't check for updates";
-      message = switch (error.errors) {
-        (_, final GitHubFailure failure) => failure.summary,
-        _ => 'Unknown error',
-      };
-    }
-    if (!mounted) return;
-    setState(() => _checking = false);
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(newer ? 'Later' : 'OK'),
-          ),
-          if (newer) ...[
-            TextButton(
-              key: const ValueKey('update-open-release'),
-              onPressed: () {
-                Navigator.pop(context);
-                openGitHubLink(this.context, github, page);
-              },
-              child: const Text('Release notes'),
-            ),
-            FilledButton(
-              key: const ValueKey('update-install'),
-              onPressed: () {
-                Navigator.pop(context);
-                _install(github, release!);
-              },
-              child: const Text('Install update'),
-            ),
-          ] else
-            FilledButton(
-              key: const ValueKey('update-open-release'),
-              onPressed: () {
-                Navigator.pop(context);
-                openGitHubLink(this.context, github, page);
-              },
-              child: const Text('Open releases'),
-            ),
-        ],
-      ),
+    await checkForUpdates(
+      context,
+      github,
+      onChecked: () {
+        if (mounted) setState(() => _checking = false);
+      },
     );
-  }
-
-  /// Install update: downloads and swaps in [release] while a dialog says
-  /// so, then restarts Polaris. On failure, says why and offers the
-  /// release page instead.
-  Future<void> _install(GitHubIssues github, GitHubRelease release) async {
-    final navigator = Navigator.of(context);
-    unawaited(
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (context) => PopScope(
-          canPop: false,
-          child: AlertDialog(
-            key: const ValueKey('update-installing'),
-            content: Row(
-              children: [
-                const SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                const SizedBox(width: 16),
-                Expanded(child: Text('Installing Polaris ${release.version}…')),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    String? error;
-    try {
-      await github.installRelease(release);
-    } on UpdateFailure catch (failure) {
-      error = failure.message;
-    } on GitHubFailure catch (failure) {
-      error = failure.message;
-    } on Exception catch (failure) {
-      error = '$failure';
-    }
-    if (error == null) {
-      // Normally doesn't return: Polaris quits and the new one opens.
-      await github.relaunch();
-      navigator.pop();
-      return;
-    }
-    navigator.pop();
-    if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text("Couldn't install the update"),
-        content: Text(error!),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('OK'),
-          ),
-          FilledButton(
-            onPressed: () {
-              Navigator.pop(context);
-              openGitHubLink(this.context, github, release.url);
-            },
-            child: const Text('Open release page'),
-          ),
-        ],
-      ),
-    );
+    if (mounted && _checking) setState(() => _checking = false);
   }
 
   void _update(ViewSettings next) => widget.settings.value = next;
@@ -386,16 +260,20 @@ class _SettingsPageState extends State<SettingsPage> {
             key: ValueKey('setting-status-$status'),
             leading: GitHubStatusIcon(status: status, size: 18),
             // A trailing widget would replace the switch; count goes here.
-            title: Text.rich(
-              TextSpan(
-                text: status.isEmpty ? 'No status' : status,
-                children: [
-                  TextSpan(
-                    text: '  ${monitor.countFor(status) ?? 0}',
-                    style: const TextStyle(color: Colors.grey),
+            title: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    status.isEmpty ? 'No status' : status,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(width: 8),
+                _CountBadge(
+                  key: ValueKey('setting-status-count-$status'),
+                  count: monitor.countFor(status) ?? 0,
+                ),
+              ],
             ),
             initialValue: !hidden.contains(status),
             onToggle: (_) => filter.toggle(status, statuses),
@@ -650,6 +528,38 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
     ],
   );
+}
+
+/// A count on a round gray badge (Setting → Status): a circle for one or
+/// two digits, a pill for more.
+class _CountBadge extends StatelessWidget {
+  const _CountBadge({super.key, required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    const size = 20.0;
+    return Container(
+      constraints: const BoxConstraints(minWidth: size, minHeight: size),
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: scheme.onSurface.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(size / 2),
+      ),
+      child: Text(
+        '$count',
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+          color: scheme.onSurfaceVariant,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+    );
+  }
 }
 
 /// Edits one role's teams in Setting → Teams: one row per team with a

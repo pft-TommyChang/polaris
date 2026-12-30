@@ -378,7 +378,13 @@ void main() {
       expect(find.byKey(ValueKey('setting-status-$status')), findsOneWidget);
     }
     expect(find.byKey(const ValueKey('setting-status-presets')), findsNothing);
-    expect(find.text('In review  1'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('setting-status-count-In review')),
+        matching: find.text('1'),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(
       find.descendant(
         of: find.byKey(const ValueKey('setting-status-In review')),
@@ -1384,6 +1390,8 @@ void main() {
           100,
           scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
       }
       await tester.tap(finder);
       await tester.pumpAndSettle();
@@ -2752,6 +2760,46 @@ void main() {
     // One of the teams can't be read: all or nothing, so no button.
     await setQaTeams(['example/testers', 'example/missing']);
     expect(find.byKey(const ValueKey('reassign')), findsNothing);
+  });
+
+  testWidgets('menu bar menu -> Check for Updates shows the same dialog', (
+    tester,
+  ) async {
+    PackageInfo.setMockInitialValues(
+      appName: 'Polaris',
+      packageName: 'com.example.polaris',
+      version: '1.1.0',
+      buildNumber: '110',
+      buildSignature: '',
+    );
+    final github = _GitHubFixture()
+      ..release = (
+        version: '1.2.0',
+        tag: 'v1.2.0',
+        url: Uri.parse(
+          'https://github.com/example/polaris/releases/tag/v1.2.0',
+        ),
+      );
+    final monitor = IssueMonitor(
+      openIssues: (_) async => const IssueSnapshot([]),
+      watches: [const IssueWatch.tagged('example/first')],
+    );
+    await tester.pumpWidget(
+      PolarisApp(monitor: monitor, github: github, store: _MemoryStore()),
+    );
+    await tester.pumpAndSettle();
+    const channel = MethodChannel('polaris/window');
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      channel.name,
+      channel.codec.encodeMethodCall(const MethodCall('menuBarCheckUpdates')),
+      (_) {},
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Polaris 1.2.0 is available'), findsOneWidget);
+    expect(find.byKey(const ValueKey('update-install')), findsOneWidget);
+    await tester.tap(find.text('Later'));
+    await tester.pumpAndSettle();
+    expect(find.text('Polaris 1.2.0 is available'), findsNothing);
   });
 
   testWidgets('Setting -> Check for updates: install or open the release', (

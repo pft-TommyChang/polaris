@@ -432,8 +432,8 @@ final class MenuBarController: NSObject {
       alpha: CGFloat((argb >> 24) & 0xff) / 255)
   }
 
-  /// Open Polaris, every counter (title left, count right), Quit Polaris;
-  /// a separator between each part.
+  /// Open Polaris, every counter (title left, count right), Check for
+  /// Updates… and Quit Polaris; a separator between each part.
   private func makeMenu() -> NSMenu {
     let menu = NSMenu()
     let show = NSMenuItem(
@@ -471,6 +471,10 @@ final class MenuBarController: NSObject {
       menu.addItem(item)
     }
     menu.addItem(.separator())
+    let update = NSMenuItem(
+      title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+    update.target = self
+    menu.addItem(update)
     // The window's close button no longer quits while this item shows.
     menu.addItem(
       NSMenuItem(
@@ -482,6 +486,12 @@ final class MenuBarController: NSObject {
   @objc private func open(_ sender: NSMenuItem) {
     guard let id = sender.representedObject as? String else { return }
     channel.invokeMethod("menuBarOpen", arguments: id)
+  }
+
+  /// Brings the window up for the check's dialogs (Setting → About's).
+  @objc private func checkForUpdates() {
+    (window as? MainFlutterWindow)?.reveal()
+    channel.invokeMethod("menuBarCheckUpdates", arguments: nil)
   }
 
   @objc private func showWindow() {

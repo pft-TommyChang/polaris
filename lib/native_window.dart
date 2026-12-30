@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart' show ThemeMode, ValueChanged;
+import 'package:flutter/material.dart'
+    show ThemeMode, ValueChanged, VoidCallback;
 import 'package:flutter/services.dart';
 
 const _channel = MethodChannel('polaris/window');
@@ -74,15 +75,20 @@ Future<void> updateMenuBar(
 }
 
 ValueChanged<String>? _onMenuBarOpen;
+VoidCallback? _onMenuBarCheckUpdates;
 ValueChanged<NotificationTap>? _onNotificationOpen;
 
 void _listen() => _channel.setMethodCallHandler(
-  _onMenuBarOpen == null && _onNotificationOpen == null
+  _onMenuBarOpen == null &&
+          _onMenuBarCheckUpdates == null &&
+          _onNotificationOpen == null
       ? null
       : (call) async {
           switch (call.method) {
             case 'menuBarOpen':
               _onMenuBarOpen?.call(call.arguments as String);
+            case 'menuBarCheckUpdates':
+              _onMenuBarCheckUpdates?.call();
             case 'notificationOpen':
               final arguments = Map<String, Object?>.from(
                 call.arguments as Map,
@@ -102,6 +108,13 @@ void _listen() => _channel.setMethodCallHandler(
 /// item's menu; null stops listening.
 void onMenuBarOpen(ValueChanged<String>? onOpen) {
   _onMenuBarOpen = onOpen;
+  _listen();
+}
+
+/// [onCheck] runs when Check for Updates… is picked from the menu bar
+/// item's menu (the window is already brought up); null stops listening.
+void onMenuBarCheckUpdates(VoidCallback? onCheck) {
+  _onMenuBarCheckUpdates = onCheck;
   _listen();
 }
 
