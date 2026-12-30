@@ -138,7 +138,12 @@ final class MenuBarController: NSObject {
     let item =
       statusItem ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     statusItem = item
-    item.button?.attributedTitle = barTitle(inBar, spacing: CGFloat(spacing))
+    // One image, not a title: macOS dims a status item's image on an
+    // inactive display (like the other apps' items), but draws a styled
+    // title in exactly the colors given.
+    item.button?.title = ""
+    item.button?.image = barImage(barTitle(inBar, spacing: CGFloat(spacing)))
+    item.button?.imagePosition = .imageOnly
     item.button?.setAccessibilityLabel(
       inBar.map { "\($0["title"] as? String ?? ""): \(countText($0))" }
         .joined(separator: ", "))
@@ -150,6 +155,21 @@ final class MenuBarController: NSObject {
   }
 
   /// "◉ 0 ⤴ 1": icon, a 4 pt gap, the count; [spacing] before the next.
+  /// [title] (icons and counts) drawn into an image of the menu bar's
+  /// height. Drawn when shown, so its colors follow the menu bar's
+  /// appearance (white counts on a dark bar).
+  private func barImage(_ title: NSAttributedString) -> NSImage {
+    let textSize = title.size()
+    let height = max(NSStatusBar.system.thickness, ceil(textSize.height))
+    let size = NSSize(width: ceil(textSize.width), height: height)
+    let image = NSImage(size: size, flipped: false) { rect in
+      title.draw(at: NSPoint(x: 0, y: (rect.height - textSize.height) / 2))
+      return true
+    }
+    image.isTemplate = false
+    return image
+  }
+
   private func barTitle(_ inBar: [[String: Any]], spacing: CGFloat) -> NSAttributedString {
     // The menu bar's own font and size, like other apps' text there, with
     // even-width digits so the next icon doesn't shift as counts change.

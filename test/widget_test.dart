@@ -11,6 +11,7 @@ import 'package:polaris/github_issues.dart';
 import 'package:polaris/issue_monitor.dart';
 import 'package:polaris/main.dart';
 import 'package:polaris/my_work.dart';
+import 'package:polaris/updater.dart';
 import 'package:polaris/view_settings.dart';
 import 'package:polaris/watch_store.dart';
 import 'package:polaris/widgets/context_menu.dart';
@@ -2673,7 +2674,7 @@ void main() {
     expect(find.byKey(const ValueKey('reassign')), findsNothing);
   });
 
-  testWidgets('Setting -> Check for updates opens the release page', (
+  testWidgets('Setting -> Check for updates: install or open the release', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(420, 1600));
@@ -2688,6 +2689,7 @@ void main() {
     final github = _GitHubFixture()
       ..release = (
         version: '1.2.0',
+        tag: 'v1.2.0',
         url: Uri.parse(
           'https://github.com/example/polaris/releases/tag/v1.2.0',
         ),
@@ -2718,9 +2720,40 @@ void main() {
     await tester.pumpAndSettle();
     expect(github.openedUrls.last.path, '/example/polaris/releases/tag/v1.2.0');
 
+    // Install update: installs that release, then restarts Polaris.
+    await check();
+    await tester.tap(find.byKey(const ValueKey('update-install')));
+    await tester.pumpAndSettle();
+    expect(github.installed, ['1.2.0']);
+    expect(github.relaunched, isTrue);
+
+    // It fails: no restart; why, and the release page instead.
+    github
+      ..relaunched = false
+      ..installFailure = const UpdateFailure(
+        'Move Polaris.app to Applications, open it from there, then try again.',
+      );
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await check();
+    await tester.tap(find.byKey(const ValueKey('update-install')));
+    await tester.pumpAndSettle();
+    expect(github.relaunched, isFalse);
+    expect(find.text("Couldn't install the update"), findsOneWidget);
+    expect(
+      find.textContaining('Move Polaris.app to Applications'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Open release page'));
+    await tester.pumpAndSettle();
+    expect(github.openedUrls.last.path, '/example/polaris/releases/tag/v1.2.0');
+
     // The same version: up to date.
     github.release = (
       version: '1.1.0',
+      tag: 'v1.1.0',
       url: Uri.parse('https://github.com/example/polaris/releases/tag/v1.1.0'),
     );
     await check();
@@ -2812,11 +2845,27 @@ class _GitHubFixture extends GitHubIssues {
   /// Polaris' latest release, for Check for updates.
   GitHubRelease release = (
     version: '1.0.0',
+    tag: 'v1.0.0',
     url: Uri.parse('https://github.com/example/polaris/releases/tag/v1.0.0'),
   );
 
   @override
   Future<GitHubRelease> latestRelease(String repository) async => release;
+
+  /// Install update: what was installed, whether Polaris restarted, and
+  /// the failure to throw instead (if any).
+  final installed = <String>[];
+  var relaunched = false;
+  Object? installFailure;
+
+  @override
+  Future<void> installRelease(GitHubRelease release) async {
+    if (installFailure case final failure?) throw failure;
+    installed.add(release.version);
+  }
+
+  @override
+  Future<void> relaunch() async => relaunched = true;
 
   @override
   Future<Set<String>> teamMembers(String team) async => teams[team] ?? {};

@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'updater.dart';
+
 /// Everyday bug-tracking tags (type, severity, platform, app). Everything
 /// else counts as a feature tag; lists show features first.
 const basicTags = {'bug', 's1', 's2', 's3', 'ios', 'android', 'ycp'};
@@ -199,7 +201,7 @@ typedef SearchResult = ({int count, Set<String> ids});
 const polarisRepository = 'pft-TommyChang/polaris';
 
 /// A published release: its version without the leading "v", and its page.
-typedef GitHubRelease = ({String version, Uri url});
+typedef GitHubRelease = ({String version, String tag, Uri url});
 
 /// Compares dotted versions number by number ("1.10.0" > "1.9.2"); a
 /// leading "v" and any "+build" or "-pre" suffix are ignored.
@@ -674,9 +676,63 @@ class GitHubIssues {
     'repos/$repository/releases/latest',
     (json) => (
       version: (json['tag_name'] as String).replaceFirst(RegExp('^v'), ''),
+      tag: json['tag_name'] as String,
       url: Uri.parse(json['html_url'] as String),
     ),
   );
+
+  /// Downloads [release]'s files matching [patterns] (e.g. `*.zip`) into
+  /// [directory]. Through gh, not a browser, so macOS doesn't mark them as
+  /// downloaded from the internet: an update installed from them opens
+  /// without the "unidentified developer" warning.
+  Future<void> downloadRelease(
+    String repository,
+    GitHubRelease release,
+    String directory, {
+    List<String> patterns = const ['*.zip', '*.sha256'],
+  }) async {
+    final cli = _findCli();
+    final ProcessResult result;
+    try {
+      result = await Process.run(
+        cli,
+        [
+          'release',
+          'download',
+          release.tag,
+          '--repo',
+          repository,
+          for (final pattern in patterns) ...['--pattern', pattern],
+          '--dir',
+          directory,
+          '--clobber',
+        ],
+        environment: const {'GH_PROMPT_DISABLED': '1'},
+      ).timeout(const Duration(minutes: 5));
+    } on ProcessException {
+      throw const GitHubFailure(
+        'Unable to start GitHub CLI (gh).',
+        summary: 'GitHub CLI (gh) failed to start',
+        problem: GitHubProblem.ghBroken,
+      );
+    } on TimeoutException {
+      throw const GitHubFailure(
+        'The download timed out. Please try again.',
+        summary: 'Download timed out',
+      );
+    }
+    if (result.exitCode != 0) {
+      throw GitHubFailure.fromOutput(result.stderr as String);
+    }
+  }
+
+  /// Downloads [release] and puts it in place of the running Polaris.app
+  /// (see updater.dart); [relaunch] then starts it.
+  Future<void> installRelease(GitHubRelease release) =>
+      installPolarisRelease(this, release);
+
+  /// Quits and opens the (just updated) Polaris.app again.
+  Future<void> relaunch() => relaunchPolaris();
 
   /// Members of a GitHub team given as "org/team-slug", lowercase logins.
   Future<Set<String>> teamMembers(String team) {

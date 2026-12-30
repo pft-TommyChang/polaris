@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -5,6 +7,7 @@ import 'package:settings_ui/settings_ui.dart';
 
 import '../github_issues.dart';
 import '../issue_monitor.dart';
+import '../updater.dart';
 import '../view_settings.dart';
 import '../work_kind.dart';
 import 'github_link.dart';
@@ -55,17 +58,19 @@ class _SettingsPageState extends State<SettingsPage> {
     String message;
     Uri page = Uri.https('github.com', '/$polarisRepository/releases');
     var newer = false;
+    GitHubRelease? release;
     try {
       final (current, latest) = await (
         _info.then((info) => info.version),
         github.latestRelease(polarisRepository),
       ).wait;
+      release = latest;
       page = latest.url;
       newer = compareVersions(latest.version, current) > 0;
       title = newer ? 'Polaris ${latest.version} is available' : 'Up to date';
       message = newer
-          ? 'You have $current. Download the new version from its release '
-                'page and replace Polaris.app.'
+          ? 'You have $current. Install it now: Polaris restarts with the '
+                'new version, without the "unidentified developer" warning.'
           : 'Polaris $current is the latest version.';
     } on ParallelWaitError<(String?, GitHubRelease?), dynamic> catch (error) {
       title = "Couldn't check for updates";
@@ -86,13 +91,98 @@ class _SettingsPageState extends State<SettingsPage> {
             onPressed: () => Navigator.pop(context),
             child: Text(newer ? 'Later' : 'OK'),
           ),
+          if (newer) ...[
+            TextButton(
+              key: const ValueKey('update-open-release'),
+              onPressed: () {
+                Navigator.pop(context);
+                openGitHubLink(this.context, github, page);
+              },
+              child: const Text('Release notes'),
+            ),
+            FilledButton(
+              key: const ValueKey('update-install'),
+              onPressed: () {
+                Navigator.pop(context);
+                _install(github, release!);
+              },
+              child: const Text('Install update'),
+            ),
+          ] else
+            FilledButton(
+              key: const ValueKey('update-open-release'),
+              onPressed: () {
+                Navigator.pop(context);
+                openGitHubLink(this.context, github, page);
+              },
+              child: const Text('Open releases'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Install update: downloads and swaps in [release] while a dialog says
+  /// so, then restarts Polaris. On failure, says why and offers the
+  /// release page instead.
+  Future<void> _install(GitHubIssues github, GitHubRelease release) async {
+    final navigator = Navigator.of(context);
+    unawaited(
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => PopScope(
+          canPop: false,
+          child: AlertDialog(
+            key: const ValueKey('update-installing'),
+            content: Row(
+              children: [
+                const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(width: 16),
+                Expanded(child: Text('Installing Polaris ${release.version}…')),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    String? error;
+    try {
+      await github.installRelease(release);
+    } on UpdateFailure catch (failure) {
+      error = failure.message;
+    } on GitHubFailure catch (failure) {
+      error = failure.message;
+    } on Exception catch (failure) {
+      error = '$failure';
+    }
+    if (error == null) {
+      // Normally doesn't return: Polaris quits and the new one opens.
+      await github.relaunch();
+      navigator.pop();
+      return;
+    }
+    navigator.pop();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text("Couldn't install the update"),
+        content: Text(error!),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('OK'),
+          ),
           FilledButton(
-            key: const ValueKey('update-open-release'),
             onPressed: () {
               Navigator.pop(context);
-              openGitHubLink(this.context, github, page);
+              openGitHubLink(this.context, github, release.url);
             },
-            child: Text(newer ? 'Open release page' : 'Open releases'),
+            child: const Text('Open release page'),
           ),
         ],
       ),
