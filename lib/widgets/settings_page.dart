@@ -92,6 +92,41 @@ class _SettingsPageState extends State<SettingsPage> {
 
   void _update(ViewSettings next) => widget.settings.value = next;
 
+  /// Setting → About → Reset to Defaults, after asking: every setting on
+  /// this page as on a fresh install, Status showing everything. Left
+  /// alone: watches, the toolbar's role, a skipped update, and Launch at
+  /// Login (macOS' login items own it).
+  Future<void> _resetToDefaults() async {
+    final reset = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Reset to Defaults?'),
+        content: const Text(
+          'Every setting goes back to how it was on install. Watched repos '
+          'stay as they are.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('setting-reset-confirm'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Reset'),
+          ),
+        ],
+      ),
+    );
+    if (reset != true || !mounted) return;
+    final value = widget.settings.value;
+    _update(
+      ViewSettings(role: value.role, skippedVersion: value.skippedVersion),
+    );
+    widget.statusFilter?.showAll();
+    showToast(context, 'Reset To Default');
+  }
+
   bool _testing = false;
 
   /// Send Test: posts a notification whatever the switches say; if macOS
@@ -651,6 +686,12 @@ class _SettingsPageState extends State<SettingsPage> {
             title: const Text('Auto Update'),
             initialValue: value.autoUpdate,
             onToggle: (on) => _update(value.copyWith(autoUpdate: on)),
+          ),
+          SettingsTile(
+            key: const ValueKey('setting-reset'),
+            leading: const Icon(Icons.restart_alt),
+            title: const Text('Reset to Defaults'),
+            onPressed: (_) => _resetToDefaults(),
           ),
         ],
       ),

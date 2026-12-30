@@ -114,6 +114,7 @@ RD 修好、把狀態改成 In review 之後，QA 開的單要交回開單的 QA
 | Badge | Dock 圖示的紅色數字：還沒看過的新項目數，為 0 時消失。總開關之下每類一個開關：**Assigned Issues**、**Action Required**（預設開啟，點開看過後減少），**New Issues**（預設關閉：監控 Repo 自上次點卡片紅色徽章後新出現的未指派 Issue，點徽章或 New Issues 通知後歸 0）。**Show Test Badge** 不受開關影響，在 Dock 圖示上顯示範例數字 8 約 5 秒，之後恢復原本的徽章 |
 | Check for updates | 在 About 區：向 GitHub 查最新版本。有新版時按 **Install update**，Polaris 會自動下載、核對 SHA-256、替換並重新啟動，不會再出現「無法驗證開發者」的警告（透過 `gh` 下載，macOS 不會標記為網路下載）。Polaris.app 需要放在「應用程式」等可寫入的資料夾；失敗時可按 **Open release page** 手動下載。Polaris 開啟約 5 秒後及之後每天也會自動檢查，有新版就跳出同一個視窗詢問；按 **Skip This Version** 後不會再為這一版自動詢問（手動 Check for updates 仍會顯示），更新的版本出來時會再問 |
 | Auto Update | 在 About 區，預設開啟：開啟後及每天自動檢查新版並詢問是否升級；關掉後只有手動 Check for updates 才會檢查 |
+| Reset to Defaults | 在 About 區：確認後把 Setting 裡的設定全部恢復成剛安裝時的樣子（Status 也恢復成全部顯示）。監控的 Repo、工具列的角色選擇、Launch at Login 不受影響 |
 
 監控清單可以從右下角資料夾＋圖示 **Watches** 編輯或刪除。
 

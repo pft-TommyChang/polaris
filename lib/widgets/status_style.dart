@@ -83,6 +83,15 @@ class StatusFilter extends ChangeNotifier {
   Set<String> hiddenAmong(Set<String> statuses) =>
       _hidden?.intersection(statuses) ?? <String>{};
 
+  /// Every status shown again, as before any was picked (Setting → About
+  /// → Reset to Defaults).
+  void showAll() {
+    if (_hidden?.isEmpty ?? true) return;
+    _hidden = {};
+    notifyListeners();
+    onChanged({});
+  }
+
   void toggle(String status, Set<String> statuses) {
     final hidden = {..._hidden ?? hiddenAmong(statuses)};
     if (!hidden.remove(status)) hidden.add(status);

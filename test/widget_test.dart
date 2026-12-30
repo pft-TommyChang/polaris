@@ -138,10 +138,7 @@ void main() {
       expect(find.text('Review: 1'), findsOneWidget);
       expect(find.text('In review'), findsNothing);
       expect(find.text('GitHub Issue Monitor'), findsNothing);
-      for (final label in [
-        '1 repo · 3 open issues',
-        'Every 10 min',
-      ]) {
+      for (final label in ['1 repo · 3 open issues', 'Every 10 min']) {
         final footerText = find.textContaining(label);
         final text = tester.widget<Text>(footerText);
         expect(text.maxLines, 1);
@@ -1983,6 +1980,57 @@ void main() {
     await tester.tap(toggle);
     await tester.pumpAndSettle();
     expect(loginItem, isFalse);
+  });
+
+  testWidgets('Setting → About → Reset to Defaults, after asking', (
+    tester,
+  ) async {
+    final store = _MemoryStore();
+    await tester.pumpWidget(
+      PolarisApp(
+        monitor: IssueMonitor(
+          openIssues: (_) async => IssueSnapshot([_issue(1, 'One')]),
+          watches: [const IssueWatch.tagged('example/first')],
+        ),
+        github: _GitHubFixture(),
+        store: store,
+        contextMenu: _FakeContextMenu(),
+        settings: const ViewSettings(
+          themeMode: ThemeMode.dark,
+          cardHeight: 300,
+          badgeOn: false,
+          role: TeamRole.qa,
+          skippedVersion: '9.9.9',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    final reset = find.byKey(const ValueKey('setting-reset'));
+    await tester.scrollUntilVisible(
+      reset,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    // Cancel changes nothing.
+    await tester.tap(reset);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(store.viewSettings, isNull);
+
+    await tester.tap(reset);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('setting-reset-confirm')));
+    await tester.pumpAndSettle();
+    expect(
+      store.viewSettings,
+      const ViewSettings(role: TeamRole.qa, skippedVersion: '9.9.9'),
+    );
+    await tester.pumpAndSettle(const Duration(seconds: 5));
   });
 
   testWidgets('Setting → Badge → Show Test Badge asks for a sample badge', (
