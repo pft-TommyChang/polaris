@@ -39,6 +39,7 @@ class ViewSettings {
     this.role,
     this.menuBar = defaultMenuBar,
     this.menuBarSpacing = defaultMenuBarSpacing,
+    this.menuBarCompact = true,
     this.notificationsOn = true,
     this.notify = defaultNotify,
   });
@@ -67,6 +68,7 @@ class ViewSettings {
       final num spacing => spacing.toDouble().clamp(0, maxMenuBarSpacing),
       _ => defaultMenuBarSpacing,
     },
+    menuBarCompact: json['menuBarCompact'] != false,
     notificationsOn: json['notificationsOn'] != false,
     notify: switch (json['notify']) {
       final List<dynamic> names => {
@@ -142,6 +144,10 @@ class ViewSettings {
   static const defaultMenuBarSpacing = 6.0;
   static const maxMenuBarSpacing = 20.0;
 
+  /// Setting → Menu Bar → Compact (the default): of the [menuBar]
+  /// counters only those above 0, and Polaris' star when they're all 0.
+  final bool menuBarCompact;
+
   /// Setting → Notifications' main switch: off, nothing posts (Send Test
   /// still does).
   final bool notificationsOn;
@@ -185,6 +191,7 @@ class ViewSettings {
     TeamRole? Function()? role,
     Set<WorkKind>? menuBar,
     double? menuBarSpacing,
+    bool? menuBarCompact,
     bool? notificationsOn,
     Set<NotifyKind>? notify,
   }) => ViewSettings(
@@ -197,6 +204,7 @@ class ViewSettings {
     role: role == null ? this.role : role(),
     menuBar: menuBar ?? this.menuBar,
     menuBarSpacing: menuBarSpacing ?? this.menuBarSpacing,
+    menuBarCompact: menuBarCompact ?? this.menuBarCompact,
     notificationsOn: notificationsOn ?? this.notificationsOn,
     notify: notify ?? this.notify,
   );
@@ -227,6 +235,7 @@ class ViewSettings {
         if (menuBar.contains(kind)) kind.name,
     ],
     'menuBarSpacing': menuBarSpacing,
+    'menuBarCompact': menuBarCompact,
     'notificationsOn': notificationsOn,
     'notify': [
       for (final kind in NotifyKind.values)
@@ -246,6 +255,7 @@ class ViewSettings {
       other.role == role &&
       setEquals(other.menuBar, menuBar) &&
       other.menuBarSpacing == menuBarSpacing &&
+      other.menuBarCompact == menuBarCompact &&
       other.notificationsOn == notificationsOn &&
       setEquals(other.notify, notify);
 
@@ -267,6 +277,7 @@ class ViewSettings {
     role,
     Object.hashAllUnordered(menuBar),
     menuBarSpacing,
+    menuBarCompact,
     notificationsOn,
     Object.hashAllUnordered(notify),
   );

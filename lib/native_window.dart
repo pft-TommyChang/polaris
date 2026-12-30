@@ -43,15 +43,18 @@ typedef MenuBarEntry = ({
 
 /// Shows [entries] in the macOS menu bar (MainFlutterWindow.swift): the
 /// [MenuBarEntry.inBar] ones as icon + count, all of them in its menu.
-/// None in the bar removes the item. [spacing]: points between two
-/// counters in the bar.
+/// None in the bar removes the item, unless [star]: then the bar shows
+/// Polaris' star (compact mode, every counter at 0). [spacing]: points
+/// between two counters in the bar.
 Future<void> updateMenuBar(
   List<MenuBarEntry> entries, {
   double spacing = 6,
+  bool star = false,
 }) async {
   try {
     await _channel.invokeMethod('setMenuBar', {
       'spacing': spacing,
+      'star': star,
       'entries': [
         for (final entry in entries)
           {

@@ -58,7 +58,8 @@ class MainFlutterWindow: NSWindow {
         let arguments = call.arguments as? [String: Any]
         menuBar.update(
           arguments?["entries"] as? [[String: Any]] ?? [],
-          spacing: arguments?["spacing"] as? Double ?? 6)
+          spacing: arguments?["spacing"] as? Double ?? 6,
+          star: arguments?["star"] as? Bool ?? false)
         result(nil)
       // Settings → Theme also restyles the native title bar, like Sirius.
       // "system" clears the override so the window follows macOS again.
@@ -210,10 +211,12 @@ final class MenuBarController: NSObject {
   /// Entries: id, title, count (or null), unseen, inBar, lightColor and
   /// darkColor (ARGB). None in the bar removes the item. [spacing]: points
   /// between two counters in the bar (Setting → Menu Bar).
-  func update(_ entries: [[String: Any]], spacing: Double) {
+  /// [star]: nothing in the bar but Polaris' star (compact mode, every
+  /// counter at 0).
+  func update(_ entries: [[String: Any]], spacing: Double, star: Bool = false) {
     self.entries = entries
     let inBar = entries.filter { $0["inBar"] as? Bool == true }
-    guard !inBar.isEmpty else {
+    guard !inBar.isEmpty || star else {
       if let item = statusItem { NSStatusBar.system.removeStatusItem(item) }
       statusItem = nil
       return
@@ -221,6 +224,14 @@ final class MenuBarController: NSObject {
     let item =
       statusItem ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     statusItem = item
+    if inBar.isEmpty {
+      item.button?.title = ""
+      item.button?.image = Self.starImage()
+      item.button?.imagePosition = .imageOnly
+      item.button?.setAccessibilityLabel("Polaris: nothing waiting")
+      item.menu = makeMenu()
+      return
+    }
     // One image, not a title: macOS dims a status item's image on an
     // inactive display (like the other apps' items), but draws a styled
     // title in exactly the colors given.
@@ -231,6 +242,37 @@ final class MenuBarController: NSObject {
       inBar.map { "\($0["title"] as? String ?? ""): \(countText($0))" }
         .joined(separator: ", "))
     item.menu = makeMenu()
+  }
+
+  /// Polaris, the north star: a four-pointed star, as a template so it
+  /// takes the menu bar's color (and dims on an inactive display).
+  private static func starImage() -> NSImage {
+    let side = barIconSize + 1
+    let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+      let c = NSPoint(x: rect.midX, y: rect.midY)
+      let outer = rect.width / 2
+      let inner = outer * 0.26
+      let path = NSBezierPath()
+      // A symmetric cross: all four points the same length.
+      let tips: [(CGFloat, CGFloat)] = [(0, 1), (1, 0), (0, -1), (-1, 0)]
+      for (index, tip) in tips.enumerated() {
+        let point = NSPoint(x: c.x + tip.0 * outer, y: c.y + tip.1 * outer)
+        index == 0 ? path.move(to: point) : path.line(to: point)
+        let next = tips[(index + 1) % tips.count]
+        // The waist between this point and the next.
+        let mid = NSPoint(
+          x: c.x + (tip.0 + next.0 == 0 ? 0 : (tip.0 + next.0) > 0 ? inner : -inner),
+          y: c.y + (tip.1 + next.1 == 0 ? 0 : (tip.1 + next.1) > 0 ? inner : -inner))
+        path.line(to: mid)
+      }
+      path.close()
+      NSColor.black.setFill()
+      path.fill()
+      return true
+    }
+    image.isTemplate = true
+    image.accessibilityDescription = "Polaris"
+    return image
   }
 
   private func countText(_ entry: [String: Any]) -> String {

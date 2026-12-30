@@ -477,6 +477,26 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
             ),
+          SettingsTile.switchTile(
+            key: const ValueKey('setting-menu-bar-compact'),
+            leading: const Icon(Icons.compress),
+            // Detail inside the title, like the counters above.
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Compact'),
+                Text(
+                  'Only counts above 0; a star when all are 0',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+            initialValue: value.menuBarCompact,
+            onToggle: (compact) =>
+                _update(value.copyWith(menuBarCompact: compact)),
+          ),
           SettingsTile(
             key: const ValueKey('setting-menu-bar-spacing-tile'),
             leading: const Icon(Icons.space_bar),

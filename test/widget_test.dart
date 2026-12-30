@@ -491,12 +491,14 @@ void main() {
     const channel = MethodChannel('polaris/window');
     final sent = <List<Map<Object?, Object?>>>[];
     double? spacing;
+    bool? star;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
       call,
     ) async {
       if (call.method == 'setMenuBar') {
         final arguments = call.arguments as Map<Object?, Object?>;
         spacing = arguments['spacing'] as double;
+        star = arguments['star'] as bool;
         sent.add([
           for (final entry in arguments['entries'] as List)
             entry as Map<Object?, Object?>,
@@ -545,6 +547,7 @@ void main() {
     expect(entry('createdPrs'), containsPair('inBar', false));
     expect(entry('createdPrs')['title'], 'My Pull Requests');
     expect(spacing, ViewSettings.defaultMenuBarSpacing);
+    expect(star, isFalse);
 
     // A new issue: its red dot in the menu bar too.
     github.searches[assigned] = {'i1', 'i2', 'i3'};
@@ -598,12 +601,53 @@ void main() {
     expect(store.viewSettings?.menuBarSpacing, ViewSettings.maxMenuBarSpacing);
 
     await toggle(WorkKind.createdPrs);
-    expect(entry('createdPrs'), containsPair('inBar', true));
     expect(store.viewSettings?.menuBar, WorkKind.values.toSet());
+    // Compact (the default): picked, but at 0 it stays out of the bar.
+    expect(store.viewSettings?.menuBarCompact ?? true, isTrue);
+    expect(entry('createdPrs'), containsPair('inBar', false));
+
+    // All at 0: just the star.
+    github.searches
+      ..[assigned] = {}
+      ..[review] = {};
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.refresh));
+    await tester.pumpAndSettle();
+    for (final kind in WorkKind.values) {
+      expect(entry(kind.name), containsPair('inBar', false));
+    }
+    expect(star, isTrue);
+
+    // Compact off: every picked counter, even at 0; no star.
+    await tester.tap(find.byIcon(Icons.settings));
+    await tester.pumpAndSettle();
+    final compact = find.byKey(const ValueKey('setting-menu-bar-compact'));
+    await tester.scrollUntilVisible(
+      compact,
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(compact);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: compact,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Switch || widget is CupertinoSwitch,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(store.viewSettings?.menuBarCompact, isFalse);
+    expect(entry('createdPrs'), containsPair('inBar', true));
+    expect(star, isFalse);
+
     for (final kind in WorkKind.values) {
       await toggle(kind);
     }
     expect(sent.last, isEmpty);
+    expect(star, isFalse);
     expect(store.viewSettings?.menuBar, isEmpty);
   });
 

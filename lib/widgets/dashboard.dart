@@ -233,12 +233,20 @@ class _DashboardState extends State<Dashboard> {
   String? _menuBarShown;
 
   /// Mirrors the work counters into the macOS menu bar (Setting → Menu Bar
-  /// picks which show there; its menu lists all three).
+  /// picks which show there; its menu lists all three). Compact: only the
+  /// picked ones above 0, or Polaris' star when they're all 0.
   void _syncMenuBar() {
     final settings = widget.settings.value;
-    final inBar = settings.menuBar;
+    final picked = settings.menuBar;
+    final inBar = settings.menuBarCompact
+        ? {
+            for (final kind in picked)
+              if ((_work.count(kind) ?? 0) > 0) kind,
+          }
+        : picked;
+    final star = settings.menuBarCompact && picked.isNotEmpty && inBar.isEmpty;
     final entries = <MenuBarEntry>[
-      if (inBar.isNotEmpty)
+      if (picked.isNotEmpty)
         for (final kind in WorkKind.values)
           (
             id: kind.name,
@@ -250,10 +258,10 @@ class _DashboardState extends State<Dashboard> {
             darkColor: WorkCounters.colorOf(kind, Brightness.dark).toARGB32(),
           ),
     ];
-    final shown = '$entries ${settings.menuBarSpacing}';
+    final shown = '$entries ${settings.menuBarSpacing} $star';
     if (shown == _menuBarShown) return;
     _menuBarShown = shown;
-    updateMenuBar(entries, spacing: settings.menuBarSpacing);
+    updateMenuBar(entries, spacing: settings.menuBarSpacing, star: star);
   }
 
   void _watchSignIn() {
