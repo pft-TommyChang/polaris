@@ -1,5 +1,6 @@
 import Cocoa
 import FlutterMacOS
+import ServiceManagement
 import UserNotifications
 
 class MainFlutterWindow: NSWindow {
@@ -57,6 +58,38 @@ class MainFlutterWindow: NSWindow {
         self.level = on ? .floating : .normal
         menuBar.alwaysOnTop = on
         result(nil)
+      // Setting → General → Launch at Login: macOS' login items own it (the
+      // user can change it in System Settings too), so it isn't saved here.
+      // nil before macOS 13 (no SMAppService): the row isn't shown.
+      case "launchAtLogin":
+        if #available(macOS 13.0, *) {
+          result(SMAppService.mainApp.status == .enabled)
+        } else {
+          result(nil)
+        }
+      case "setLaunchAtLogin":
+        guard #available(macOS 13.0, *) else {
+          result(nil)
+          return
+        }
+        let service = SMAppService.mainApp
+        do {
+          if call.arguments as? Bool ?? false {
+            if service.status != .enabled { try service.register() }
+          } else if service.status != .notRegistered {
+            try service.unregister()
+          }
+        } catch {
+          result(
+            FlutterError(
+              code: "login_item", message: error.localizedDescription, details: nil))
+          return
+        }
+        // Turned off in System Settings before: macOS wants it approved there.
+        if service.status == .requiresApproval {
+          SMAppService.openSystemSettingsLoginItems()
+        }
+        result(service.status == .enabled)
       // The Dock icon's red number (Setting → Notifications → Dock Badge).
       case "setDockBadge":
         let count = call.arguments as? Int ?? 0

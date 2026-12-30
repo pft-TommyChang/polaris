@@ -50,6 +50,31 @@ class _SettingsPageState extends State<SettingsPage> {
 
   bool _checking = false;
 
+  /// Launch at Login, as macOS' login items have it (read each time the
+  /// page opens: it can be changed in System Settings too); null hides the
+  /// row (before macOS 13, widget tests).
+  bool? _launchAtLogin;
+
+  @override
+  void initState() {
+    super.initState();
+    launchAtLogin().then((on) {
+      if (mounted) setState(() => _launchAtLogin = on);
+    });
+  }
+
+  Future<void> _toggleLaunchAtLogin(bool on) async {
+    setState(() => _launchAtLogin = on);
+    final now = await setLaunchAtLogin(on);
+    if (!mounted) return;
+    setState(() => _launchAtLogin = now ?? !on);
+    if (now == null) {
+      showToast(context, "Couldn't change Launch at Login");
+    } else if (now != on) {
+      showToast(context, 'Allow Polaris in System Settings → Login Items');
+    }
+  }
+
   /// Setting → About → Check for updates, with a spinner on the row
   /// while it asks GitHub.
   Future<void> _checkForUpdates(GitHubIssues github) async {
@@ -398,6 +423,14 @@ class _SettingsPageState extends State<SettingsPage> {
             initialValue: value.alwaysOnTop,
             onToggle: (on) => _update(value.copyWith(alwaysOnTop: on)),
           ),
+          if (_launchAtLogin case final launch?)
+            SettingsTile.switchTile(
+              key: const ValueKey('setting-launch-at-login'),
+              leading: const Icon(Icons.login),
+              title: const Text('Launch at Login'),
+              initialValue: launch,
+              onToggle: _toggleLaunchAtLogin,
+            ),
         ],
       ),
       if ((widget.monitor, widget.statusFilter) case (

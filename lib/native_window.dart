@@ -24,6 +24,32 @@ Future<void> setAlwaysOnTop(bool on) async {
   }
 }
 
+/// Whether Polaris opens when the user logs in to macOS (System Settings →
+/// General → Login Items, where it can also be changed); null where that
+/// can't be read: before macOS 13, or in widget tests.
+Future<bool?> launchAtLogin() async {
+  try {
+    return await _channel.invokeMethod<bool>('launchAtLogin');
+  } on MissingPluginException {
+    return null;
+  } on PlatformException {
+    return null;
+  }
+}
+
+/// Adds Polaris to the login items, or removes it; answers whether it opens
+/// at login now (still false if macOS wants it approved in System Settings,
+/// which then opens at Login Items), or null if macOS refused.
+Future<bool?> setLaunchAtLogin(bool on) async {
+  try {
+    return await _channel.invokeMethod<bool>('setLaunchAtLogin', on);
+  } on MissingPluginException {
+    return null;
+  } on PlatformException {
+    return null;
+  }
+}
+
 /// The red number on Polaris' Dock icon; 0 removes it.
 Future<void> setDockBadge(int count) async {
   try {

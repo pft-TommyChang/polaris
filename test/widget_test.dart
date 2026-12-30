@@ -1933,6 +1933,58 @@ void main() {
     expect(onTop.last, isTrue);
   });
 
+  testWidgets('Setting → Launch at Login follows macOS login items', (
+    tester,
+  ) async {
+    const channel = MethodChannel('polaris/window');
+    var loginItem = false;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      switch (call.method) {
+        case 'launchAtLogin':
+          return loginItem;
+        case 'setLaunchAtLogin':
+          return loginItem = call.arguments as bool;
+      }
+      return null;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    final store = _MemoryStore();
+    await tester.pumpWidget(
+      PolarisApp(
+        monitor: IssueMonitor(
+          openIssues: (_) async => IssueSnapshot([_issue(1, 'One')]),
+          watches: [const IssueWatch.tagged('example/first')],
+        ),
+        github: _GitHubFixture(),
+        store: store,
+        contextMenu: _FakeContextMenu(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    final toggle = find.descendant(
+      of: find.byKey(const ValueKey('setting-launch-at-login')),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Switch || widget is CupertinoSwitch,
+      ),
+    );
+    expect(toggle, findsOneWidget);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(loginItem, isTrue);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(loginItem, isFalse);
+  });
+
   testWidgets('card menu Layout: Sirius heights', (tester) async {
     await tester.binding.setSurfaceSize(const Size(420, 700));
     addTearDown(() => tester.binding.setSurfaceSize(null));
