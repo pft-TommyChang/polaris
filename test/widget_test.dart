@@ -10,6 +10,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:polaris/github_issues.dart';
 import 'package:polaris/issue_monitor.dart';
 import 'package:polaris/main.dart';
+import 'package:polaris/my_work.dart';
 import 'package:polaris/view_settings.dart';
 import 'package:polaris/watch_store.dart';
 import 'package:polaris/widgets/context_menu.dart';
@@ -393,20 +394,27 @@ void main() {
     expect(find.text('CarolLin'), findsOneWidget);
   });
 
-  testWidgets('top bar shows the signed-in account and its issues', (
+  testWidgets('top bar shows the account and its work across every repo', (
     tester,
   ) async {
     final monitor = IssueMonitor(
       watches: const [IssueWatch.tagged('example/first')],
-      openIssues: (_) async => IssueSnapshot([
-        _issue(1, 'Mine', assignees: ['Example-User'], status: 'Todo'),
-        _issue(2, 'Shared', assignees: ['other', 'example-user']),
-        _issue(3, 'Not mine', assignees: ['other']),
-      ]),
+      openIssues: (_) async => const IssueSnapshot([]),
     );
-    final github = _GitHubFixture();
+    const assigned = 'is:open is:issue archived:false assignee:example-user';
+    const review = 'is:open is:pr archived:false review-requested:example-user';
+    const prAssigned = 'is:open is:pr archived:false assignee:example-user';
+    const created = 'is:open is:pr archived:false author:example-user';
+    final github = _GitHubFixture()
+      ..searches.addAll({
+        assigned: {'i1', 'i2'},
+        review: {'p1'},
+        prAssigned: {'p1', 'p2'},
+        created: {'p3'},
+      });
+    final store = _MemoryStore();
     await tester.pumpWidget(
-      PolarisApp(monitor: monitor, github: github, store: _MemoryStore()),
+      PolarisApp(monitor: monitor, github: github, store: store),
     );
     await tester.pumpAndSettle();
     expect(
@@ -416,31 +424,90 @@ void main() {
       ),
       findsOneWidget,
     );
-    // Assigned to me, case-insensitive, like a tag count.
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('account-count')),
-        matching: find.text('2'),
-      ),
-      findsOneWidget,
+    Finder counter(WorkKind kind, String count) => find.descendant(
+      of: find.byKey(ValueKey('work-${kind.name}')),
+      matching: find.text(count),
     );
+    Finder dot(WorkKind kind) => find.byKey(ValueKey('work-${kind.name}-dot'));
+    expect(counter(WorkKind.assignedIssues, '2'), findsOneWidget);
+    // Assigned or review-requested, each PR once.
+    expect(counter(WorkKind.actionPrs, '2'), findsOneWidget);
+    expect(counter(WorkKind.createdPrs, '1'), findsOneWidget);
+    // What's open at first sight is not new.
+    for (final kind in WorkKind.values) {
+      expect(dot(kind), findsNothing);
+    }
+    // The toolbar keeps its height.
+    expect(tester.getSize(find.byType(Material).at(1)).height, 40);
 
-    // Tapping opens the same issues on GitHub.
-    await tester.tap(find.byKey(const ValueKey('account-chip')));
+    // A new issue and a new PR: red dots; new created PRs never get one.
+    // Items that went away don't either.
+    github.searches
+      ..[assigned] = {'i2', 'i3'}
+      ..[review] = {'p4'}
+      ..[created] = {'p3', 'p5'};
+    await tester.tap(find.byIcon(Icons.refresh));
     await tester.pumpAndSettle();
-    expect(github.openedUrls.single.path, '/example/first/issues');
-    expect(
-      github.openedUrls.single.queryParameters['q'],
-      'is:issue is:open assignee:example-user',
-    );
+    expect(counter(WorkKind.assignedIssues, '2'), findsOneWidget);
+    expect(counter(WorkKind.actionPrs, '3'), findsOneWidget);
+    expect(dot(WorkKind.assignedIssues), findsOneWidget);
+    expect(dot(WorkKind.actionPrs), findsOneWidget);
+    expect(dot(WorkKind.createdPrs), findsNothing);
 
-    // The avatar opens the profile instead.
-    await tester.tap(find.byKey(const ValueKey('account-avatar-button')));
+    // Opening the issues clears their dot and remembers what was seen.
+    await tester.tap(find.byKey(const ValueKey('work-assignedIssues')));
+    await tester.pumpAndSettle();
+    expect(github.openedUrls.last.path, '/issues');
+    expect(github.openedUrls.last.queryParameters['q'], assigned);
+    expect(dot(WorkKind.assignedIssues), findsNothing);
+    expect(dot(WorkKind.actionPrs), findsOneWidget);
+    expect(store.seenWork['example-user:assignedIssues'], {'i2', 'i3'});
+
+    // Only one closed since: still no dot.
+    github.searches[assigned] = {'i3'};
+    await tester.tap(find.byIcon(Icons.refresh));
+    await tester.pumpAndSettle();
+    expect(dot(WorkKind.assignedIssues), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('work-actionPrs')));
+    await tester.pumpAndSettle();
+    expect(github.openedUrls.last.path, '/pulls');
+    expect(dot(WorkKind.actionPrs), findsNothing);
+
+    // The pill opens the profile.
+    await tester.tap(find.text('example-user'));
     await tester.pumpAndSettle();
     expect(
       github.openedUrls.last.toString(),
       'https://github.com/example-user',
     );
+  });
+
+  testWidgets('the login shows in full or not at all', (tester) async {
+    final monitor = IssueMonitor(
+      watches: const [IssueWatch.tagged('example/first')],
+      openIssues: (_) async => const IssueSnapshot([]),
+    );
+    final github = _GitHubFixture();
+    Future<void> show(double width) async {
+      await tester.binding.setSurfaceSize(Size(width, 800));
+      await tester.pumpWidget(
+        PolarisApp(monitor: monitor, github: github, store: _MemoryStore()),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await show(600);
+    expect(find.text('example-user'), findsOneWidget);
+    expect(find.byKey(const ValueKey('account-name-hidden')), findsNothing);
+
+    // Too narrow for the whole login: no "exam…", just the avatar and
+    // counters.
+    await show(250);
+    expect(find.text('example-user'), findsNothing);
+    expect(find.byKey(const ValueKey('account-name-hidden')), findsOneWidget);
+    expect(find.byKey(const ValueKey('work-assignedIssues')), findsOneWidget);
   });
 
   testWidgets(
@@ -1178,7 +1245,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('top bar filter and refresh show no hover tooltips', (
+  testWidgets('top bar: only the work counters show hover tooltips', (
     tester,
   ) async {
     final monitor = IssueMonitor(
@@ -1203,11 +1270,34 @@ void main() {
         find.ancestor(of: control, matching: find.byType(Tooltip)),
         findsNothing,
       );
-      expect(
-        find.descendant(of: control, matching: find.byType(Tooltip)),
-        findsNothing,
-      );
     }
+    expect(
+      find.descendant(
+        of: find.byType(RefreshControl),
+        matching: find.byType(Tooltip),
+      ),
+      findsNothing,
+    );
+    // Inside the account pill, just the counters say what they count.
+    expect(
+      tester
+          .widgetList<Tooltip>(
+            find.descendant(
+              of: find.byKey(const ValueKey('account-chip')),
+              matching: find.byType(Tooltip),
+            ),
+          )
+          .map((tooltip) => tooltip.message),
+      ['Assigned Issues', 'Action Required PRs', 'Created PRs'],
+    );
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(
+      tester.getCenter(find.byKey(const ValueKey('work-actionPrs'))),
+    );
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('Action Required PRs'), findsOneWidget);
   });
 
   testWidgets('a mouse wheel or drag scrolls an overflowing tag row', (
@@ -1299,6 +1389,9 @@ void main() {
       },
       watches: [const IssueWatch.tagged('example/first')],
     );
+    // Wide enough for the whole login in the test font.
+    await tester.binding.setSurfaceSize(const Size(600, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       PolarisApp(monitor: monitor, github: github, store: _MemoryStore()),
     );
@@ -2465,6 +2558,20 @@ class _MemoryStore extends WatchStore {
   Future<void> saveViewSettings(ViewSettings settings) async {
     viewSettings = settings;
   }
+
+  Map<String, Set<String>> seenWork = {};
+
+  @override
+  Future<Map<String, Set<String>>> loadSeenWork() async => {
+    for (final MapEntry(:key, :value) in seenWork.entries) key: {...value},
+  };
+
+  @override
+  Future<void> saveSeenWork(Map<String, Set<String>> seen) async {
+    seenWork = {
+      for (final MapEntry(:key, :value) in seen.entries) key: {...value},
+    };
+  }
 }
 
 class _GitHubFixture extends GitHubIssues {
@@ -2516,6 +2623,16 @@ class _GitHubFixture extends GitHubIssues {
 
   @override
   Future<Set<String>> teamMembers(String team) async => teams[team] ?? {};
+
+  /// Search results by query, for the toolbar's work counters; none unless
+  /// a test sets them.
+  final searches = <String, Set<String>>{};
+
+  @override
+  Future<SearchResult> searchAll(List<String> queries) async {
+    final ids = {for (final query in queries) ...?searches[query]};
+    return (count: ids.length, ids: ids);
+  }
 }
 
 GitHubIssue _issue(

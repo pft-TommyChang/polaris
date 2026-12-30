@@ -83,8 +83,7 @@ class AccountChip extends StatelessWidget {
     required this.github,
     required this.account,
     required this.onCheckAgain,
-    this.countFor,
-    this.onOpen,
+    this.trailing,
     this.onOpenProfile,
   });
 
@@ -94,14 +93,10 @@ class AccountChip extends StatelessWidget {
   /// From the help dialog: recheck the account (and refresh).
   final VoidCallback onCheckAgain;
 
-  /// Issues assigned to a login, shown after the name like a tag count;
-  /// null while nothing has loaded.
-  final int? Function(String login)? countFor;
+  /// Signed in: shown after the name, inside the pill (the work counters).
+  final Widget Function(String login)? trailing;
 
-  /// Signed in: tapping opens that login's issues (on GitHub).
-  final ValueChanged<String>? onOpen;
-
-  /// Signed in: tapping the avatar opens that login's GitHub profile.
+  /// Signed in: tapping the pill opens that login's GitHub profile.
   final ValueChanged<String>? onOpenProfile;
 
   @override
@@ -130,7 +125,7 @@ class AccountChip extends StatelessWidget {
           _ => 'Sign in',
         };
         final color = signedOut ? scheme.error : null;
-        final count = user == null ? null : countFor?.call(user.login);
+        final trailing = user == null ? null : this.trailing?.call(user.login);
         final pill = Ink(
           decoration: ShapeDecoration(
             shape: StadiumBorder(
@@ -139,34 +134,22 @@ class AccountChip extends StatelessWidget {
               ),
             ),
           ),
-          padding: EdgeInsets.fromLTRB(4, 3, count == null ? 10 : 5, 3),
+          padding: EdgeInsets.fromLTRB(4, 3, trailing == null ? 10 : 3, 3),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              switch ((user, onOpenProfile)) {
-                (final user?, final open?) => InkWell(
-                  key: const ValueKey('account-avatar-button'),
-                  customBorder: const CircleBorder(),
-                  onTap: () => open(user.login),
-                  child: AccountAvatar(
-                    url: user.avatarUrl,
-                    loading: false,
-                    size: 20,
-                  ),
-                ),
-                _ => AccountAvatar(
-                  url: user?.avatarUrl,
-                  loading: loading,
-                  size: 20,
-                  color: color,
-                ),
-              },
-              const SizedBox(width: 6),
+              AccountAvatar(
+                url: user?.avatarUrl,
+                loading: loading,
+                size: 20,
+                color: color,
+              ),
               Flexible(
-                child: Text(
+                child: _Name(
                   label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  // The login shows whole or not at all; status labels
+                  // (Sign in, Offline…) ellipsize.
+                  wholeOnly: user != null,
                   style: TextStyle(
                     fontWeight: FontWeight.w600,
                     fontSize: 12,
@@ -174,39 +157,17 @@ class AccountChip extends StatelessWidget {
                   ),
                 ),
               ),
-              if (count != null) ...[
-                const SizedBox(width: 5),
-                // Same small counter as the tag pills.
-                Container(
-                  key: const ValueKey('account-count'),
-                  padding: const EdgeInsets.symmetric(horizontal: 4.5),
-                  decoration: BoxDecoration(
-                    color: scheme.onSurface.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    '$count',
-                    style: const TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w400,
-                      height: 1.4,
-                    ),
-                  ),
-                ),
-              ],
+              if (trailing != null) ...[const SizedBox(width: 4), trailing],
             ],
           ),
         );
         return Semantics(
           key: const ValueKey('account-chip'),
-          label: user == null
-              ? null
-              : 'Signed in as ${user.login}'
-                    '${count == null ? '' : ', $count assigned'}',
-          child: user != null && onOpen != null
+          label: user == null ? null : 'Signed in as ${user.login}',
+          child: user != null && onOpenProfile != null
               ? InkWell(
                   customBorder: const StadiumBorder(),
-                  onTap: () => onOpen!(user.login),
+                  onTap: () => onOpenProfile!(user.login),
                   child: pill,
                 )
               : signedOut
@@ -227,6 +188,51 @@ class AccountChip extends StatelessWidget {
                 )
               : pill,
         );
+      },
+    );
+  }
+}
+
+/// The pill's label after a 6 px gap. [wholeOnly]: hidden (gap too) when
+/// it doesn't fit in full, instead of showing "Tom…".
+class _Name extends StatelessWidget {
+  const _Name(this.label, {required this.wholeOnly, required this.style});
+
+  static const _gap = 6.0;
+
+  final String label;
+  final bool wholeOnly;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Padding(
+      padding: const EdgeInsets.only(left: _gap),
+      child: Text(
+        label,
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+      ),
+    );
+    if (!wholeOnly) return text;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final painter = TextPainter(
+          text: TextSpan(
+            text: label,
+            style: DefaultTextStyle.of(context).style.merge(style),
+          ),
+          maxLines: 1,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout();
+        final width = painter.width + _gap;
+        painter.dispose();
+        return width <= constraints.maxWidth
+            ? text
+            : const SizedBox.shrink(key: ValueKey('account-name-hidden'));
       },
     );
   }

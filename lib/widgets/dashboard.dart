@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'dart:ui' as ui;
 
@@ -9,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import '../github_issues.dart';
 import '../issue_monitor.dart';
+import '../my_work.dart';
 import '../native_window.dart';
 import '../role_teams.dart';
 import '../view_settings.dart';
@@ -26,6 +26,7 @@ import 'role_filter_button.dart';
 import 'status_style.dart';
 import 'toast.dart';
 import 'watches_page.dart';
+import 'work_counters.dart';
 
 class Dashboard extends StatefulWidget {
   const Dashboard({
@@ -58,6 +59,8 @@ class Dashboard extends StatefulWidget {
 }
 
 class _DashboardState extends State<Dashboard> {
+  static const _toolbarHeight = 40.0;
+
   // Best effort: a failed write only loses the filter for the next launch.
   late final _statusFilter = StatusFilter(
     widget.hiddenStatuses == null ? null : {...widget.hiddenStatuses!},
@@ -70,6 +73,11 @@ class _DashboardState extends State<Dashboard> {
   /// Each role's team members: the toolbar's role filter and the cards'
   /// re-assign buttons.
   late final _roleTeams = RoleTeams(widget.github)..use(widget.settings.value);
+
+  /// The toolbar's Assigned Issues / Action Required PRs / Created PRs,
+  /// across every repo; reloaded after each refresh.
+  late final _work = MyWork(widget.github, widget.store);
+  bool _wasRefreshing = false;
 
   /// Errors show in the toolbar pill; never reported as unhandled even if
   /// a newer check replaces this one before it's shown.
@@ -85,7 +93,9 @@ class _DashboardState extends State<Dashboard> {
   void initState() {
     super.initState();
     widget.monitor.addListener(_watchSignIn);
+    widget.monitor.addListener(_followRefresh);
     _watchSignIn();
+    _loadWork();
     widget.settings.addListener(_useRoleTeams);
   }
 
@@ -95,11 +105,30 @@ class _DashboardState extends State<Dashboard> {
   @override
   void dispose() {
     widget.monitor.removeListener(_watchSignIn);
+    widget.monitor.removeListener(_followRefresh);
+    _work.dispose();
     widget.settings.removeListener(_useRoleTeams);
     _signInCheck?.cancel();
     _statusFilter.dispose();
     _roleTeams.dispose();
     super.dispose();
+  }
+
+  /// A refresh just finished: reload the work counters too.
+  void _followRefresh() {
+    final refreshing = widget.monitor.refreshing;
+    if (_wasRefreshing && !refreshing) _loadWork();
+    _wasRefreshing = refreshing;
+  }
+
+  /// Reloads the work counters for the signed-in account (if any).
+  Future<void> _loadWork() async {
+    try {
+      final user = await _account;
+      if (mounted) await _work.refresh(user.login);
+    } on Exception {
+      return; // signed out or offline: keep what's shown
+    }
   }
 
   void _watchSignIn() {
@@ -162,36 +191,9 @@ class _DashboardState extends State<Dashboard> {
   // Cards are addressed by position: the same repo + tags may be watched
   // more than once, so a watch's value alone does not identify its card.
 
-  /// Open issues assigned to [login] that the cards can show: within each
-  /// repo's watched tags and not of a hidden status. Null until any repo
-  /// has loaded.
-  int? _assignedCount(String login, Set<String> hiddenStatuses) {
-    final me = login.toLowerCase();
-    final filters = _labelFilters;
-    int? total;
-    for (final repo in widget.monitor.repositories) {
-      final snapshot = repo.snapshot;
-      if (snapshot == null) continue;
-      final labels = filters[repo.watch.repoKey];
-      final issues = labels == null
-          ? snapshot.issues
-          : snapshot.withLabels(labels).issues;
-      total =
-          (total ?? 0) +
-          issues
-              .where(
-                (issue) =>
-                    !hiddenStatuses.contains(issue.status ?? '') &&
-                    issue.assignees.any((name) => name.toLowerCase() == me),
-              )
-              .length;
-    }
-    return total;
-  }
-
-  /// Open issues assigned to someone in [role] (null = everyone), counted
-  /// like [_assignedCount]: within each repo's watched tags, not of a
-  /// hidden status. Null until any repo has loaded, or while [role]'s teams
+  /// Open issues assigned to someone in [role] (null = everyone) that the
+  /// cards can show: within each repo's watched tags, not of a hidden
+  /// status. Null until any repo has loaded, or while [role]'s teams
   /// aren't known.
   int? _roleCount(TeamRole? role, Set<String> hiddenStatuses) {
     final members = role == null ? null : _roleTeams.members(role);
@@ -219,33 +221,6 @@ class _DashboardState extends State<Dashboard> {
               .length;
     }
     return total;
-  }
-
-  /// GitHub search for the issues [_assignedCount] counts. GitHub can't
-  /// scope tags per repo, so tags apply only when one repo is watched.
-  Uri _assignedUrl(String login, Set<String> hiddenStatuses) {
-    final repos = {
-      for (final watch in widget.monitor.watches) watch.repoKey: watch,
-    }.values.map((watch) => watch.repository).toList();
-    final labels = repos.length == 1 ? _labelFilters.values.firstOrNull : null;
-    final query = [
-      'is:issue',
-      'is:open',
-      'assignee:$login',
-      if (labels != null && labels.isNotEmpty)
-        labels.contains('')
-            ? null
-            : 'label:${labels.map(jsonEncode).join(',')}',
-      for (final hidden in hiddenStatuses)
-        hidden.isEmpty ? 'has:status' : '-status:${jsonEncode(hidden)}',
-      if (repos.length > 1)
-        for (final repo in repos) 'repo:$repo',
-    ].nonNulls.join(' ');
-    return Uri.https(
-      'github.com',
-      repos.length == 1 ? '/${repos.single}/issues' : '/issues',
-      {'q': query},
-    );
   }
 
   /// Adds a card on the repo of card [index] for [labels], right below it.
@@ -555,11 +530,10 @@ class _DashboardState extends State<Dashboard> {
                 children: [
                   Material(
                     color: toolbar,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
+                    // Fixed height: nothing in the bar may make it grow.
+                    child: Container(
+                      height: _toolbarHeight,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
                       child: Row(
                         children: [
                           Flexible(
@@ -572,17 +546,21 @@ class _DashboardState extends State<Dashboard> {
                                 github: widget.github,
                                 account: _account,
                                 onCheckAgain: _checkAgain,
-                                countFor: (login) =>
-                                    _assignedCount(login, hiddenStatuses),
                                 onOpenProfile: (login) => openGitHubLink(
                                   context,
                                   widget.github,
                                   Uri.https('github.com', '/$login'),
                                 ),
-                                onOpen: (login) => openGitHubLink(
-                                  context,
-                                  widget.github,
-                                  _assignedUrl(login, hiddenStatuses),
+                                trailing: (login) => WorkCounters(
+                                  work: _work,
+                                  onOpen: (kind) {
+                                    _work.markSeen(kind);
+                                    openGitHubLink(
+                                      context,
+                                      widget.github,
+                                      kind.url(login),
+                                    );
+                                  },
                                 ),
                               ),
                             ),

@@ -91,6 +91,27 @@ class WatchStore {
   Future<void> saveHiddenStatuses(Set<String> hidden) =>
       _updateView(_hiddenStatusesKey, hidden.toList()..sort());
 
+  static const _seenWorkKey = 'seenWork';
+
+  /// Toolbar counters' items already seen, per "login:kind".
+  Future<Map<String, Set<String>>> loadSeenWork() async {
+    try {
+      final json = (await _readView())[_seenWorkKey];
+      if (json is! Map) return {};
+      return {
+        for (final MapEntry(:key, :value) in json.entries)
+          '$key': {for (final id in value as List) '$id'},
+      };
+    } on Object {
+      return {};
+    }
+  }
+
+  Future<void> saveSeenWork(Map<String, Set<String>> seen) => _updateView(
+    _seenWorkKey,
+    {for (final MapEntry(:key, :value) in seen.entries) key: value.toList()},
+  );
+
   Future<void> _updateView(String key, Object value) => _enqueue(
     () async => _write(_viewFile, {...await _readView(), key: value}),
   );

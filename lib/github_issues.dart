@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 /// Everyday bug-tracking tags (type, severity, platform, app). Everything
 /// else counts as a feature tag; lists show features first.
@@ -186,6 +187,9 @@ Uri withAssigneesQuery(Uri url, Iterable<String>? logins) {
 }
 
 typedef GitHubUser = ({String login, String? avatarUrl});
+
+/// Search results: how many match, and the matched items' ids.
+typedef SearchResult = ({int count, Set<String> ids});
 
 /// Where Polaris itself is released (Setting → About → Check for updates).
 const polarisRepository = 'pft-TommyChang/polaris';
@@ -583,6 +587,29 @@ class GitHubIssues {
         problem: GitHubProblem.noAccess,
       );
     }
+  }
+
+  /// Open issues / PRs matching any of [queries] (GitHub search syntax),
+  /// across every repo the account can read: their count and ids (up to
+  /// 100 per query).
+  Future<SearchResult> searchAll(List<String> queries) async {
+    final pages = await Future.wait([
+      for (final query in queries)
+        _api(
+          'search/issues',
+          (json) => (
+            total: json['total_count'] as int,
+            ids: {
+              for (final item in json['items'] as List)
+                item['node_id'] as String,
+            },
+          ),
+          fields: {'q': query, 'per_page': '100'},
+        ),
+    ]);
+    final ids = {for (final page in pages) ...page.ids};
+    final largest = pages.fold(0, (most, page) => max(most, page.total));
+    return (count: max(ids.length, largest), ids: ids);
   }
 
   /// The newest published (non-draft, non-prerelease) release.
