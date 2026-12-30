@@ -5,15 +5,23 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import '../github_issues.dart';
 import '../updater.dart';
+import '../view_settings.dart';
 import 'github_link.dart';
 
 /// Check for updates (Setting → About, or the menu bar item's menu): asks
 /// GitHub for Polaris' latest release and says whether it's newer, with a
-/// way to its release page either way, and Install update when it is.
+/// way to its release page either way, and Install update or Skip This
+/// Version (saved in [settings]) when it is.
 /// [onChecked] runs once GitHub has answered, before the dialog shows.
+///
+/// [automatic] (shortly after launch, then daily): shows nothing unless
+/// there's a newer release that wasn't skipped — no "Up to date", no
+/// errors.
 Future<void> checkForUpdates(
   BuildContext context,
   GitHubIssues github, {
+  required ValueNotifier<ViewSettings> settings,
+  bool automatic = false,
   VoidCallback? onChecked,
 }) async {
   String title;
@@ -42,6 +50,10 @@ Future<void> checkForUpdates(
     };
   }
   onChecked?.call();
+  if (automatic &&
+      (!newer || release!.version == settings.value.skippedVersion)) {
+    return;
+  }
   if (!context.mounted) return;
   await showDialog<void>(
     context: context,
@@ -49,6 +61,17 @@ Future<void> checkForUpdates(
       title: Text(title),
       content: Text(message),
       actions: [
+        if (newer)
+          TextButton(
+            key: const ValueKey('update-skip'),
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              settings.value = settings.value.copyWith(
+                skippedVersion: () => release!.version,
+              );
+            },
+            child: const Text('Skip This Version'),
+          ),
         TextButton(
           onPressed: () => Navigator.pop(dialogContext),
           child: Text(newer ? 'Later' : 'OK'),

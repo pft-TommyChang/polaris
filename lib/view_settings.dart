@@ -42,6 +42,8 @@ class ViewSettings {
     this.alwaysOnTop = false,
     this.notificationsOn = true,
     this.notify = defaultNotify,
+    this.autoUpdate = true,
+    this.skippedVersion,
   });
 
   factory ViewSettings.fromJson(Map<String, dynamic> json) => ViewSettings(
@@ -75,6 +77,11 @@ class ViewSettings {
         for (final name in names) ?NotifyKind.values.asNameMap()[name],
       },
       _ => defaultNotify,
+    },
+    autoUpdate: json['autoUpdate'] != false,
+    skippedVersion: switch (json['skippedVersion']) {
+      final String version when version.isNotEmpty => version,
+      _ => null,
     },
   );
 
@@ -163,6 +170,15 @@ class ViewSettings {
     NotifyKind.actionPrs,
   };
 
+  /// Setting → About → Auto Update (the default): checks for a newer
+  /// release shortly after launch and daily, and asks to install it.
+  final bool autoUpdate;
+
+  /// The release the update prompt's Skip This Version passed over: the
+  /// automatic check stays quiet about it (Check for updates still shows
+  /// it), and speaks up again for any newer one.
+  final String? skippedVersion;
+
   /// Whether [kind] posts a notification now.
   bool notifies(NotifyKind kind) => notificationsOn && notify.contains(kind);
 
@@ -195,6 +211,8 @@ class ViewSettings {
     bool? alwaysOnTop,
     bool? notificationsOn,
     Set<NotifyKind>? notify,
+    bool? autoUpdate,
+    String? Function()? skippedVersion,
   }) => ViewSettings(
     refreshMinutes: refreshMinutes ?? this.refreshMinutes,
     cardHeight: cardHeight ?? this.cardHeight,
@@ -208,6 +226,10 @@ class ViewSettings {
     alwaysOnTop: alwaysOnTop ?? this.alwaysOnTop,
     notificationsOn: notificationsOn ?? this.notificationsOn,
     notify: notify ?? this.notify,
+    autoUpdate: autoUpdate ?? this.autoUpdate,
+    skippedVersion: skippedVersion == null
+        ? this.skippedVersion
+        : skippedVersion(),
   );
 
   /// Sets [role]'s teams; the defaults (or nothing) clear the override.
@@ -242,6 +264,8 @@ class ViewSettings {
       for (final kind in NotifyKind.values)
         if (notify.contains(kind)) kind.name,
     ],
+    'autoUpdate': autoUpdate,
+    'skippedVersion': ?skippedVersion,
   };
 
   @override
@@ -258,7 +282,9 @@ class ViewSettings {
       other.menuBarCompact == menuBarCompact &&
       other.alwaysOnTop == alwaysOnTop &&
       other.notificationsOn == notificationsOn &&
-      setEquals(other.notify, notify);
+      setEquals(other.notify, notify) &&
+      other.autoUpdate == autoUpdate &&
+      other.skippedVersion == skippedVersion;
 
   /// [teams] in a form that compares by value.
   Map<TeamRole, String> get _teamsKey => {
@@ -281,5 +307,7 @@ class ViewSettings {
     alwaysOnTop,
     notificationsOn,
     Object.hashAllUnordered(notify),
+    autoUpdate,
+    skippedVersion,
   );
 }

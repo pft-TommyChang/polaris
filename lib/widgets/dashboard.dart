@@ -39,6 +39,7 @@ class Dashboard extends StatefulWidget {
     required this.settings,
     this.contextMenu = const NativeContextMenu(),
     this.signInCheckInterval = const Duration(seconds: 30),
+    this.updateCheckDelay = const Duration(seconds: 5),
   });
 
   final IssueMonitor monitor;
@@ -54,6 +55,12 @@ class Dashboard extends StatefulWidget {
 
   /// How often to look for a fresh gh sign-in while signed out.
   final Duration signInCheckInterval;
+
+  /// The automatic update check runs this long after launch (once the
+  /// window is up), then every [updateCheckInterval].
+  final Duration updateCheckDelay;
+
+  static const updateCheckInterval = Duration(days: 1);
 
   @override
   State<Dashboard> createState() => _DashboardState();
@@ -105,6 +112,10 @@ class _DashboardState extends State<Dashboard> {
     onNotificationOpen(_openNotification);
     onMenuBarCheckUpdates(_checkForUpdates);
     onMenuBarAlwaysOnTop(_toggleAlwaysOnTop);
+    _updateCheck = Timer(
+      widget.updateCheckDelay,
+      _checkForUpdatesAutomatically,
+    );
     _lifecycle; // starts listening
     widget.settings.addListener(_useRoleTeams);
   }
@@ -121,6 +132,7 @@ class _DashboardState extends State<Dashboard> {
     onNotificationOpen(null);
     onMenuBarCheckUpdates(null);
     onMenuBarAlwaysOnTop(null);
+    _updateCheck?.cancel();
     widget.monitor.onNewUnassigned = null;
     _lifecycle.dispose();
     updateMenuBar(const []);
@@ -191,14 +203,33 @@ class _DashboardState extends State<Dashboard> {
 
   /// Check for Updates… from the menu bar item's menu: Setting → About's
   /// check and dialogs, over whatever page is open. Once at a time.
-  Future<void> _checkForUpdates() async {
+  Future<void> _checkForUpdates({bool automatic = false}) async {
     if (_checkingForUpdates || !mounted) return;
     _checkingForUpdates = true;
     try {
-      await checkForUpdates(context, widget.github);
+      await checkForUpdates(
+        context,
+        widget.github,
+        settings: widget.settings,
+        automatic: automatic,
+      );
     } finally {
       _checkingForUpdates = false;
     }
+  }
+
+  Timer? _updateCheck;
+
+  /// Shortly after launch, then daily, while Setting → About → Auto Update
+  /// is on: asks to install a newer release (unless it was skipped); quiet
+  /// otherwise.
+  Future<void> _checkForUpdatesAutomatically() async {
+    _updateCheck = Timer(
+      Dashboard.updateCheckInterval,
+      _checkForUpdatesAutomatically,
+    );
+    if (!widget.settings.value.autoUpdate) return;
+    await _checkForUpdates(automatic: true);
   }
 
   /// A personal red dot lit with new items: a notification, if Setting →

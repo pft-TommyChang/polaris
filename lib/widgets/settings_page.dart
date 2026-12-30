@@ -57,6 +57,7 @@ class _SettingsPageState extends State<SettingsPage> {
     await checkForUpdates(
       context,
       github,
+      settings: widget.settings,
       onChecked: () {
         if (mounted) setState(() => _checking = false);
       },
@@ -507,6 +508,13 @@ class _SettingsPageState extends State<SettingsPage> {
                   : null,
               onPressed: _checking ? null : (_) => _checkForUpdates(github),
             ),
+          SettingsTile.switchTile(
+            key: const ValueKey('setting-auto-update'),
+            leading: const Icon(Icons.update),
+            title: const Text('Auto Update'),
+            initialValue: value.autoUpdate,
+            onToggle: (on) => _update(value.copyWith(autoUpdate: on)),
+          ),
         ],
       ),
     ],

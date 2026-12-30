@@ -2861,6 +2861,95 @@ void main() {
     expect(find.text('Polaris 1.2.0 is available'), findsNothing);
   });
 
+  testWidgets('a newer release: asks after launch; Skip This Version sticks', (
+    tester,
+  ) async {
+    PackageInfo.setMockInitialValues(
+      appName: 'Polaris',
+      packageName: 'com.example.polaris',
+      version: '1.1.0',
+      buildNumber: '110',
+      buildSignature: '',
+    );
+    GitHubRelease release(String version) => (
+      version: version,
+      tag: 'v$version',
+      url: Uri.parse(
+        'https://github.com/example/polaris/releases/tag/v$version',
+      ),
+    );
+    final github = _GitHubFixture()..release = release('1.2.0');
+    final store = _MemoryStore();
+    final monitor = IssueMonitor(
+      openIssues: (_) async => const IssueSnapshot([]),
+      watches: [const IssueWatch.tagged('example/first')],
+    );
+    await tester.pumpWidget(
+      PolarisApp(monitor: monitor, github: github, store: store),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Polaris 1.2.0 is available'), findsNothing);
+
+    // A few seconds after launch: asks.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('Polaris 1.2.0 is available'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('update-skip')));
+    await tester.pumpAndSettle();
+    expect(find.text('Polaris 1.2.0 is available'), findsNothing);
+    expect(store.viewSettings?.skippedVersion, '1.2.0');
+
+    // A day later, the same release: quiet.
+    await tester.pump(const Duration(days: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('Polaris 1.2.0 is available'), findsNothing);
+
+    // Checking by hand still shows it.
+    const channel = MethodChannel('polaris/window');
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      channel.name,
+      channel.codec.encodeMethodCall(const MethodCall('menuBarCheckUpdates')),
+      (_) {},
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Polaris 1.2.0 is available'), findsOneWidget);
+    await tester.tap(find.text('Later'));
+    await tester.pumpAndSettle();
+
+    // An even newer one: asks again.
+    github.release = release('1.3.0');
+    await tester.pump(const Duration(days: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('Polaris 1.3.0 is available'), findsOneWidget);
+    await tester.tap(find.text('Later'));
+    await tester.pumpAndSettle();
+
+    // Setting → About → Auto Update off: never asks.
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    final autoUpdate = find.byKey(const ValueKey('setting-auto-update'));
+    await tester.scrollUntilVisible(
+      autoUpdate,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: autoUpdate,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Switch || widget is CupertinoSwitch,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(store.viewSettings?.autoUpdate, isFalse);
+    github.release = release('1.4.0');
+    await tester.pump(const Duration(days: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('Polaris 1.4.0 is available'), findsNothing);
+  });
+
   testWidgets('Setting -> Check for updates: install or open the release', (
     tester,
   ) async {
@@ -2888,6 +2977,11 @@ void main() {
     await tester.pumpWidget(
       PolarisApp(monitor: monitor, github: github, store: _MemoryStore()),
     );
+    await tester.pumpAndSettle();
+    // The automatic check after launch asks first; not now.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Later'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
