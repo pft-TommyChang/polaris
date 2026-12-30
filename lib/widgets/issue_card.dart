@@ -32,6 +32,7 @@ class IssueCard extends StatelessWidget {
     this.labelFilter,
     this.onLabelFilter,
     this.onAddWatch,
+    this.onRemoveWatch,
     this.cardedTags = const {},
     this.reorderIndex,
     this.cardHeight = ViewSettings.defaultCardHeight,
@@ -70,6 +71,7 @@ class IssueCard extends StatelessWidget {
   final Set<String>? labelFilter;
   final ValueChanged<Set<String>?>? onLabelFilter;
   final AddTagWatch? onAddWatch;
+  final RemoveTagWatch? onRemoveWatch;
 
   /// Tags on this repo that already have a single-tag card of their own.
   final Set<String> cardedTags;
@@ -331,6 +333,7 @@ class IssueCard extends StatelessWidget {
                     selected: labelFilter,
                     onChanged: onChanged,
                     onAddWatch: onAddWatch,
+                    onRemoveWatch: onRemoveWatch,
                     carded: cardedTags,
                   ),
                 },

@@ -292,7 +292,9 @@ class _DashboardState extends State<Dashboard> {
   /// Adds a card on the repo of card [index] for [labels], right below it.
   Future<String?> _addWatch(int index, Set<String>? labels) async {
     final current = widget.monitor.watches;
-    if (index >= current.length) return 'That card no longer exists.';
+    if (index < 0 || index >= current.length) {
+      return 'That card no longer exists.';
+    }
     final watches = List.of(current)
       ..insert(index + 1, IssueWatch.tagged(current[index].repository, labels));
     widget.monitor.replaceWatches(watches);
@@ -304,12 +306,56 @@ class _DashboardState extends State<Dashboard> {
     }
   }
 
+  /// A card's watch after its tags were changed (see [_indexOf]).
+  final _replacedBy = Expando<IssueWatch>('replacedBy');
+
+  /// Where [watch]'s card is now (-1 if gone). An open tag list keeps
+  /// working on its own card even after other cards were removed (✓ Card)
+  /// and the positions shifted.
+  int _indexOf(IssueWatch watch) {
+    var current = watch;
+    for (var next = _replacedBy[current]; next != null;) {
+      current = next;
+      next = _replacedBy[current];
+    }
+    return widget.monitor.watches.indexWhere(
+      (other) => identical(other, current),
+    );
+  }
+
+  /// ✓ Card on card [index]'s tag list: removes the repo's other cards
+  /// watching just [label] (never card [index] itself).
+  Future<String?> _removeTagWatches(int index, String label) async {
+    final current = widget.monitor.watches;
+    if (index < 0 || index >= current.length) {
+      return 'That card no longer exists.';
+    }
+    final repoKey = current[index].repoKey;
+    final watches = [
+      for (final (i, watch) in current.indexed)
+        if (i == index ||
+            watch.repoKey != repoKey ||
+            watch.labels?.length != 1 ||
+            watch.labels!.single != label)
+          watch,
+    ];
+    if (watches.length == current.length) return null;
+    widget.monitor.replaceWatches(watches);
+    try {
+      await widget.store.save(watches);
+      return null;
+    } on Exception {
+      return 'Unable to remove the card.';
+    }
+  }
+
   /// Saves new tags for card [index] (from its tag list).
   void _setLabels(int index, Set<String>? labels) {
     final current = widget.monitor.watches;
-    if (index >= current.length) return;
-    final watches = List.of(current)
-      ..[index] = IssueWatch.tagged(current[index].repository, labels);
+    if (index < 0 || index >= current.length) return;
+    final replacement = IssueWatch.tagged(current[index].repository, labels);
+    _replacedBy[current[index]] = replacement;
+    final watches = List.of(current)..[index] = replacement;
     _save(watches, 'Unable to save the watch tags.');
   }
 
@@ -428,11 +474,18 @@ class _DashboardState extends State<Dashboard> {
             repo: repoResult.withLabels(labelFilter),
             allIssues: repoIssues,
             labelFilter: labelFilter,
-            onLabelFilter: (labels) => _setLabels(index, labels),
-            onAddWatch: (labels) => _addWatch(index, labels),
+            // Found again at call time: the tag list may stay open while
+            // ✓ Card removes other cards and shifts this one.
+            onLabelFilter: (labels) => _setLabels(_indexOf(watch), labels),
+            onAddWatch: (labels) => _addWatch(_indexOf(watch), labels),
+            onRemoveWatch: (label) => _removeTagWatches(_indexOf(watch), label),
+            // Other cards with just one tag; this card itself doesn't count,
+            // so its ✓ never removes the card whose list is open.
             cardedTags: {
-              for (final other in widget.monitor.watches)
-                if (other.repoKey == repoKey && other.labels?.length == 1)
+              for (final (i, other) in widget.monitor.watches.indexed)
+                if (i != index &&
+                    other.repoKey == repoKey &&
+                    other.labels?.length == 1)
                   other.labels!.single,
             },
             watches: [watch],

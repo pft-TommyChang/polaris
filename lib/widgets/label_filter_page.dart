@@ -11,6 +11,10 @@ typedef TagOption = ({String name, String? color, int? count});
 /// message, or `null` on success.
 typedef AddTagWatch = Future<String?> Function(Set<String>? labels);
 
+/// Removes the repo's other cards for just [label]; returns an error
+/// message, or `null` on success.
+typedef RemoveTagWatch = Future<String?> Function(String label);
+
 /// Opens the tag list for a card's watch, built from the repo's issues.
 void openTagList(
   BuildContext context, {
@@ -20,6 +24,7 @@ void openTagList(
   required Set<String>? selected,
   required ValueChanged<Set<String>?> onChanged,
   AddTagWatch? onAddWatch,
+  RemoveTagWatch? onRemoveWatch,
   Set<String> carded = const {},
 }) {
   Navigator.of(context).push<void>(
@@ -31,6 +36,7 @@ void openTagList(
         selected: selected,
         onChanged: onChanged,
         onAddWatch: onAddWatch,
+        onRemoveWatch: onRemoveWatch,
         carded: carded,
       ),
     ),
@@ -85,6 +91,7 @@ class LabelFilterPage extends StatefulWidget {
     required this.onChanged,
     this.issues,
     this.onAddWatch,
+    this.onRemoveWatch,
     this.carded = const {},
   });
 
@@ -96,8 +103,11 @@ class LabelFilterPage extends StatefulWidget {
   /// Enables each row's + Card button (a new card for just that tag).
   final AddTagWatch? onAddWatch;
 
-  /// Tags that already have a card of their own on this repo; their button
-  /// shows ✓ Card instead.
+  /// ✓ Card pressed: removes that tag's card again.
+  final RemoveTagWatch? onRemoveWatch;
+
+  /// Tags that already have a card of their own on this repo (besides the
+  /// one whose list this is); their button shows ✓ Card instead.
   final Set<String> carded;
 
   /// When given, the page shows how many of these issues the tags keep.
@@ -295,6 +305,21 @@ class _LabelFilterPageState extends State<LabelFilterPage> {
     );
   }
 
+  /// The row's ✓ Card button: removes the card made for just [label].
+  Future<void> _removeCard(String label) async {
+    final onRemoveWatch = widget.onRemoveWatch;
+    if (onRemoveWatch == null) return;
+    final toast = toaster(context);
+    final error = await onRemoveWatch(label);
+    if (!mounted) return;
+    if (error == null) setState(() => _carded.remove(label));
+    toast(
+      error ??
+          'Removed card: ${widget.repository.split('/').last} · '
+              '${label.isEmpty ? 'No labels' : label}',
+    );
+  }
+
   Widget _tile(TagOption option, bool checked, ColorScheme scheme) {
     final label = option.name;
     return CheckboxListTile(
@@ -324,7 +349,10 @@ class _LabelFilterPageState extends State<LabelFilterPage> {
             _CardButton(
               key: ValueKey('add-card-$label'),
               added: _carded.contains(label),
-              onPressed: () => _addCard(label),
+              // ✓ Card toggles the card off again.
+              onPressed: _carded.contains(label)
+                  ? () => _removeCard(label)
+                  : () => _addCard(label),
             ),
           ],
         ],
@@ -333,8 +361,8 @@ class _LabelFilterPageState extends State<LabelFilterPage> {
   }
 }
 
-/// A tag row's new-card button: an add icon, or ✓ once that tag has a
-/// card. Still pressable then: the same repo and tag may get another card.
+/// "+Card" on a tag row; "✓Card", filled, once that tag has a card, and
+/// pressing it then removes that card.
 class _CardButton extends StatelessWidget {
   const _CardButton({super.key, required this.added, required this.onPressed});
 
@@ -343,20 +371,33 @@ class _CardButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // A plain icon, not a pill: the tags on the left are the pills.
-    final scheme = Theme.of(context).colorScheme;
-    return IconButton(
-      tooltip: added ? 'Has a card · add another' : 'New card for this tag',
-      visualDensity: VisualDensity.compact,
-      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-      padding: EdgeInsets.zero,
-      onPressed: onPressed,
-      icon: Icon(
-        added ? Icons.check : Icons.library_add_outlined,
-        size: 18,
-        color: added ? scheme.primary : scheme.onSurfaceVariant,
+    // Sized to its content: small icon right against the label.
+    const style = ButtonStyle(
+      // Standard density: on desktop the default compact density would
+      // shave the 24 px height down.
+      visualDensity: VisualDensity.standard,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      minimumSize: WidgetStatePropertyAll(Size(0, 24)),
+      padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 7)),
+      textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12)),
+      // Squarer than the default stadium, apart from the round tag pills.
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(6)),
+        ),
       ),
     );
+    final child = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(added ? Icons.check : Icons.add, size: 12),
+        const SizedBox(width: 1),
+        const Text('Card'),
+      ],
+    );
+    return added
+        ? FilledButton.tonal(style: style, onPressed: onPressed, child: child)
+        : OutlinedButton(style: style, onPressed: onPressed, child: child);
   }
 }
 

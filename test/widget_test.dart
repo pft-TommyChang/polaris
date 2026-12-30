@@ -989,7 +989,7 @@ void main() {
     expect(find.byKey(const ValueKey('example/first~1')), findsOneWidget);
   });
 
-  testWidgets('tag list: + Card adds a repo-tag card; carded tags show ✓', (
+  testWidgets('tag list: + Card adds a repo-tag card; ✓ Card removes it', (
     tester,
   ) async {
     // As narrow as the real window: + Card buttons must still fit.
@@ -1058,22 +1058,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('New card: first · ai-agent'), findsNothing);
 
-    // + Card adds a card right away, even twice for the same tag.
-    for (var i = 0; i < 2; i++) {
-      await tester.tap(find.byKey(const ValueKey('add-card-ai-agent')));
+    // + Card adds a card right away; ✓ Card removes it again.
+    Future<void> press(String tag) async {
+      await tester.tap(find.byKey(ValueKey('add-card-$tag')));
       // Mid-toast: it fades out by itself after two seconds.
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
     }
+
+    await press('ai-agent');
     expect(find.text('Added card: first · ai-agent'), findsOneWidget);
     expect(carded('ai-agent'), isTrue);
     await tester.pumpAndSettle();
     expect(monitor.watches, [
       const IssueWatch.tagged('example/first'),
       const IssueWatch.tagged('example/first', {'ai-agent'}),
-      const IssueWatch.tagged('example/first', {'ai-agent'}),
       const IssueWatch.tagged('example/first', {'iOS'}),
     ]);
+    await press('ai-agent');
+    expect(find.text('Removed card: first · ai-agent'), findsOneWidget);
+    expect(carded('ai-agent'), isFalse);
+    await tester.pumpAndSettle();
+    expect(monitor.watches, [
+      const IssueWatch.tagged('example/first'),
+      const IssueWatch.tagged('example/first', {'iOS'}),
+    ]);
+    await press('ai-agent');
+    await tester.pumpAndSettle();
 
     // ✓ applies the draft to the card the page was opened from.
     await tester.tap(find.byKey(const ValueKey('label-apply')));
@@ -1081,10 +1092,27 @@ void main() {
     expect(monitor.watches, [
       const IssueWatch.tagged('example/first', {'bug', 'ai-agent'}),
       const IssueWatch.tagged('example/first', {'ai-agent'}),
-      const IssueWatch.tagged('example/first', {'ai-agent'}),
       const IssueWatch.tagged('example/first', {'iOS'}),
     ]);
     expect(store.watches, monitor.watches);
+
+    // From the last card's list: removing the ai-agent card above it
+    // shifts it up, and its ✓ still changes that card, not a neighbor.
+    await tester.tap(find.byKey(const ValueKey('tag-filter')).last);
+    await tester.pumpAndSettle();
+    expect(carded('ai-agent'), isTrue);
+    // Its own tag isn't "another card": nothing to remove there.
+    expect(carded('iOS'), isFalse);
+    await press('ai-agent');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('label-toggle-bug')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('label-apply')));
+    await tester.pumpAndSettle();
+    expect(monitor.watches, [
+      const IssueWatch.tagged('example/first', {'bug', 'ai-agent'}),
+      const IssueWatch.tagged('example/first', {'iOS', 'bug'}),
+    ]);
   });
 
   testWidgets('card right-click menu clones and removes', (tester) async {
