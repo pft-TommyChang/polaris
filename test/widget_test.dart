@@ -1712,7 +1712,7 @@ void main() {
     );
   });
 
-  testWidgets('card menu Layout: Sirius heights and Full Page', (tester) async {
+  testWidgets('card menu Layout: Sirius heights', (tester) async {
     await tester.binding.setSurfaceSize(const Size(420, 700));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final store = _MemoryStore();
@@ -1745,7 +1745,6 @@ void main() {
 
     await tester.tap(first, buttons: kSecondaryButton);
     expect(contextMenu.item('Layout/Normal').checked, isTrue);
-    expect(contextMenu.item('Layout/Full Page').checked, isFalse);
     // Card height + its 4 px top and bottom margins.
     expect(tester.getSize(first).height, 220 + 8);
 
@@ -1753,25 +1752,9 @@ void main() {
     expect(tester.getSize(first).height, 300 + 8);
     expect(store.viewSettings?.cardHeight, 300);
 
-    // Full Page: one card filling the space, ← / → flip between cards.
-    await menu('Layout/Full Page');
-    expect(store.viewSettings?.fullPage, isTrue);
-    expect(find.byKey(const ValueKey('card-pager')), findsOneWidget);
-    expect(tester.getSize(first).height, greaterThan(400));
-    expect(second, findsNothing);
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-    await tester.pumpAndSettle();
-    expect(second, findsOneWidget);
-    expect(first, findsNothing);
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-    await tester.pumpAndSettle();
-    expect(first, findsOneWidget);
-
-    // Picking a height leaves Full Page.
     await menu('Layout/Tiny');
-    expect(find.byKey(const ValueKey('card-pager')), findsNothing);
     expect(tester.getSize(first).height, 180 + 8);
-    expect(store.viewSettings?.fullPage, isFalse);
+    expect(second, findsOneWidget);
   });
 
   testWidgets('Open Issues Status row starts from the card it came from', (
@@ -2571,7 +2554,7 @@ void main() {
     expect(find.byKey(const ValueKey('reassign-issue-3')), findsNothing);
     expect(find.byKey(const ValueKey('reassign-issue-4')), findsNothing);
     expect(find.byKey(const ValueKey('reassign-issue-6')), findsNothing);
-    expect(find.text('Batch re-assign 3 to creator'), findsOneWidget);
+    expect(find.text('Batch re-assign 3'), findsOneWidget);
 
     // People, in Open Issues' style: avatar pills with counts for who has
     // them now (#1 alice, #5 bob, #2 nobody); the batch follows the list.
@@ -2601,20 +2584,20 @@ void main() {
     expect(find.byKey(const ValueKey('reassign-issue-5')), findsOneWidget);
     expect(find.byKey(const ValueKey('reassign-issue-1')), findsNothing);
     expect(find.byKey(const ValueKey('reassign-issue-2')), findsNothing);
-    expect(find.text('Batch re-assign 1 to creator'), findsOneWidget);
+    expect(find.text('Batch re-assign 1'), findsOneWidget);
     // "Unassigned" back on shows #2 too; alice back on is everyone again.
     await tap('issue-person-');
     expect(find.byKey(const ValueKey('reassign-issue-2')), findsOneWidget);
-    expect(find.text('Batch re-assign 2 to creator'), findsOneWidget);
+    expect(find.text('Batch re-assign 2'), findsOneWidget);
     await tap('issue-person-alice');
-    expect(find.text('Batch re-assign 3 to creator'), findsOneWidget);
+    expect(find.text('Batch re-assign 3'), findsOneWidget);
 
     await tap('reassign-none');
-    expect(find.text('Batch re-assign 0 to creator'), findsOneWidget);
+    expect(find.text('Batch re-assign 0'), findsOneWidget);
     await tap('reassign-all');
     await tap('reassign-issue-2');
     expect(checked(2), isFalse);
-    expect(find.text('Batch re-assign 2 to creator'), findsOneWidget);
+    expect(find.text('Batch re-assign 2'), findsOneWidget);
 
     await tap('reassign-batch');
     // Each checked issue went to its creator; #2 stayed as it was.

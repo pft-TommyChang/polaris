@@ -292,6 +292,24 @@ class GitHubIssue {
         !assignees.any((login) => qa.contains(login.toLowerCase()));
   }
 
+  /// What Batch re-assign would make this In review issue's assignees, or
+  /// null when there's nothing to do (the card's re-assign list):
+  /// - opened by QA with nobody from QA assigned ([awaitsQaCreator]): just
+  ///   its creator;
+  /// - otherwise, with someone from [rd] among several assignees: the
+  ///   others, RD taken off. Never leaves it unassigned.
+  /// [qa] and [rd] are lowercase logins; null while not loaded.
+  List<String>? handBack({Set<String>? qa, Set<String>? rd}) {
+    if (status?.toLowerCase() != 'in review') return null;
+    if (qa != null && awaitsQaCreator(qa)) return [author!];
+    if (rd == null) return null;
+    final kept = [
+      for (final login in assignees)
+        if (!rd.contains(login.toLowerCase())) login,
+    ];
+    return kept.isNotEmpty && kept.length < assignees.length ? kept : null;
+  }
+
   /// Severity from the `S1`/`S2` labels; anything else counts as `S3`.
   String get severity {
     final names = {for (final label in labels) label.toUpperCase()};

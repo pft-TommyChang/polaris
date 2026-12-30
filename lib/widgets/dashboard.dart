@@ -84,7 +84,6 @@ class _DashboardState extends State<Dashboard> {
   /// a newer check replaces this one before it's shown.
   Future<GitHubUser> _loadAccount() => loadAccount(widget.github)..ignore();
   final _collapsed = <String>{};
-  final _pager = GlobalKey<_CardPagerState>();
 
   /// Runs while gh is missing or signed out; refreshes once gh can read the
   /// signed-in account again, so nobody has to come back and press Refresh.
@@ -504,17 +503,10 @@ class _DashboardState extends State<Dashboard> {
               in ViewSettings.layouts.entries)
             ContextMenuItem(
               name,
-              checked: !settings.fullPage && settings.cardHeight == height,
+              checked: settings.cardHeight == height,
               onSelected: () => widget.settings.value = widget.settings.value
-                  .copyWith(cardHeight: height, fullPage: false),
+                  .copyWith(cardHeight: height),
             ),
-          null,
-          ContextMenuItem(
-            'Full Page',
-            checked: settings.fullPage,
-            onSelected: () => widget.settings.value = widget.settings.value
-                .copyWith(fullPage: !widget.settings.value.fullPage),
-          ),
         ],
       ),
       null,
@@ -522,14 +514,12 @@ class _DashboardState extends State<Dashboard> {
     ]);
   }
 
-  /// One watch card. [pageHeight] set: a Full Page card (fills the page, no
-  /// drag handle or collapse).
+  /// One watch card.
   Widget _buildCard(
     BuildContext context,
     int index, {
     required List<String> cardKeys,
     required Set<String> hiddenStatuses,
-    double? pageHeight,
   }) {
     final watch = widget.monitor.watches[index];
     final repoKey = watch.repoKey;
@@ -551,9 +541,8 @@ class _DashboardState extends State<Dashboard> {
         child: RepaintBoundary(
           key: _shotKeys.putIfAbsent(cardKey, GlobalKey.new),
           child: IssueCard(
-            reorderIndex: pageHeight == null ? index : null,
-            cardHeight: pageHeight ?? widget.settings.value.cardHeight,
-            animateHeight: pageHeight == null,
+            reorderIndex: index,
+            cardHeight: widget.settings.value.cardHeight,
             showCounts: widget.settings.value.showCounts,
             repo: repoResult.withLabels(labelFilter),
             allIssues: repoIssues,
@@ -574,7 +563,7 @@ class _DashboardState extends State<Dashboard> {
             },
             watches: [watch],
             hiddenStatuses: hiddenStatuses,
-            collapsed: pageHeight == null && _collapsed.contains(cardKey),
+            collapsed: _collapsed.contains(cardKey),
             onOpenGitHub: (url) => openGitHubLink(context, widget.github, url),
             onCollapse: () => setState(() {
               if (!_collapsed.remove(cardKey)) {
@@ -582,6 +571,7 @@ class _DashboardState extends State<Dashboard> {
               }
             }),
             qaMembers: _roleTeams.members(TeamRole.qa),
+            rdMembers: _roleTeams.members(TeamRole.rd),
             assignees: roleMembers,
             onReassign: () => Navigator.of(context).push<void>(
               MaterialPageRoute<void>(
@@ -667,11 +657,6 @@ class _DashboardState extends State<Dashboard> {
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyR, meta: true):
             monitor.refresh,
-        // Full Page: flip between cards.
-        const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
-            _pager.currentState?.flip(1),
-        const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
-            _pager.currentState?.flip(-1),
       },
       child: Focus(
         autofocus: true,
@@ -791,74 +776,50 @@ class _DashboardState extends State<Dashboard> {
                     ),
                   ),
                   Expanded(
-                    child:
-                        widget.settings.value.fullPage && watchList.isNotEmpty
-                        ? _CardPager(
-                            key: _pager,
-                            count: watchList.length,
-                            itemBuilder: (context, index, height) => _buildCard(
+                    child: CustomScrollView(
+                      slivers: [
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+                          sliver: SliverToBoxAdapter(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (repositories.isEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 30,
+                                    ),
+                                    child: Center(
+                                      child: OutlinedButton.icon(
+                                        icon: const Icon(Icons.add),
+                                        onPressed: _addNewWatch,
+                                        label: const Text('Add Watch'),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                          sliver: SliverReorderableList(
+                            itemCount: watchList.length,
+                            onReorder: _moveRepository,
+                            proxyDecorator: (child, _, _) => Material(
+                              type: MaterialType.transparency,
+                              child: child,
+                            ),
+                            itemBuilder: (context, index) => _buildCard(
                               context,
                               index,
                               cardKeys: cardKeys,
                               hiddenStatuses: hiddenStatuses,
-                              pageHeight: height,
                             ),
-                          )
-                        : CustomScrollView(
-                            slivers: [
-                              SliverPadding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  12,
-                                  4,
-                                  12,
-                                  0,
-                                ),
-                                sliver: SliverToBoxAdapter(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      if (repositories.isEmpty)
-                                        Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            vertical: 30,
-                                          ),
-                                          child: Center(
-                                            child: OutlinedButton.icon(
-                                              icon: const Icon(Icons.add),
-                                              onPressed: _addNewWatch,
-                                              label: const Text('Add Watch'),
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              SliverPadding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  12,
-                                  0,
-                                  12,
-                                  4,
-                                ),
-                                sliver: SliverReorderableList(
-                                  itemCount: watchList.length,
-                                  onReorder: _moveRepository,
-                                  proxyDecorator: (child, _, _) => Material(
-                                    type: MaterialType.transparency,
-                                    child: child,
-                                  ),
-                                  itemBuilder: (context, index) => _buildCard(
-                                    context,
-                                    index,
-                                    cardKeys: cardKeys,
-                                    hiddenStatuses: hiddenStatuses,
-                                  ),
-                                ),
-                              ),
-                            ],
                           ),
+                        ),
+                      ],
+                    ),
                   ),
                   if (failures.isNotEmpty)
                     _RefreshWarning(failures: failures, onHelp: _showHelp),
@@ -1063,96 +1024,6 @@ class _RefreshWarning extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// Sirius' Full Page layout: one card per page, filling the space; ← / →
-/// (or a trackpad swipe, or the dots) move between cards.
-class _CardPager extends StatefulWidget {
-  const _CardPager({super.key, required this.count, required this.itemBuilder});
-
-  final int count;
-  final Widget Function(BuildContext context, int index, double height)
-  itemBuilder;
-
-  @override
-  State<_CardPager> createState() => _CardPagerState();
-}
-
-class _CardPagerState extends State<_CardPager> {
-  final _controller = PageController();
-  int _page = 0;
-
-  static const _dotsHeight = 18.0;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  /// The dashboard's ← / → shortcuts.
-  void flip(int delta) => _go(_page + delta);
-
-  void _go(int page) {
-    if (page < 0 || page >= widget.count) return;
-    _controller.animateToPage(
-      page,
-      duration: const Duration(milliseconds: 200),
-      curve: Curves.easeIn,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Column(
-      children: [
-        Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) => PageView.builder(
-              key: const ValueKey('card-pager'),
-              controller: _controller,
-              itemCount: widget.count,
-              onPageChanged: (page) => setState(() => _page = page),
-              itemBuilder: (context, index) => Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                child: widget.itemBuilder(
-                  context,
-                  index,
-                  // The card's own 4 px top and bottom margins included.
-                  constraints.maxHeight - 8 - 8,
-                ),
-              ),
-            ),
-          ),
-        ),
-        SizedBox(
-          height: _dotsHeight,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              for (var page = 0; page < widget.count; page++)
-                GestureDetector(
-                  key: ValueKey('page-dot-$page'),
-                  onTap: () => _go(page),
-                  child: Container(
-                    width: 7,
-                    height: 7,
-                    margin: const EdgeInsets.symmetric(horizontal: 3),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: page == _page
-                          ? scheme.primary
-                          : scheme.onSurfaceVariant.withValues(alpha: 0.4),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ],
     );
   }
 }

@@ -3,6 +3,42 @@ import 'package:polaris/github_issues.dart';
 import 'package:polaris/issue_monitor.dart';
 
 void main() {
+  test('handBack: QA creator gets it back; RD comes off a shared issue', () {
+    const qa = {'carol', 'dave'};
+    const rd = {'alice', 'bob'};
+    GitHubIssue issue(
+      List<String> assignees, {
+      String status = 'In review',
+      String author = 'carol',
+    }) => GitHubIssue.fromJson({
+      ..._issue(1, assignees: assignees, status: status),
+      'user': {'login': author},
+    });
+
+    // Opened by QA, nobody from QA on it: just the creator.
+    expect(issue(['Alice']).handBack(qa: qa, rd: rd), ['carol']);
+    // QA on it with RD: RD comes off, whoever else stays.
+    expect(issue(['Alice', 'dave', 'erin']).handBack(qa: qa, rd: rd), [
+      'dave',
+      'erin',
+    ]);
+    // Opened by someone else, RD alongside others: RD comes off too.
+    expect(issue(['bob', 'erin'], author: 'erin').handBack(qa: qa, rd: rd), [
+      'erin',
+    ]);
+    // Only RD and nothing else to hand to: never left unassigned.
+    expect(issue(['bob'], author: 'erin').handBack(qa: qa, rd: rd), isNull);
+    // No RD on it, or not In review: nothing to do.
+    expect(issue(['dave']).handBack(qa: qa, rd: rd), isNull);
+    expect(
+      issue(['alice', 'dave'], status: 'Todo').handBack(qa: qa, rd: rd),
+      isNull,
+    );
+    // RD not loaded: only the QA case.
+    expect(issue(['alice', 'dave']).handBack(qa: qa), isNull);
+    expect(issue(['alice']).handBack(qa: qa), ['carol']);
+  });
+
   test(
     'reports issues that newly became unassigned, not on first load',
     () async {

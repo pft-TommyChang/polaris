@@ -37,9 +37,9 @@ class IssueCard extends StatelessWidget {
     this.reorderIndex,
     this.cardHeight = ViewSettings.defaultCardHeight,
     this.showCounts = false,
-    this.animateHeight = true,
     this.onReassign,
     this.qaMembers,
+    this.rdMembers,
     this.assignees,
   });
 
@@ -54,8 +54,9 @@ class IssueCard extends StatelessWidget {
   /// QA team logins (lowercase); null until loaded.
   final Set<String>? qaMembers;
 
-  /// Off for Full Page cards, whose height follows the window as it resizes.
-  final bool animateHeight;
+  /// RD team logins (lowercase); null until loaded. In review issues with
+  /// RD still assigned alongside others count for re-assign too.
+  final Set<String>? rdMembers;
 
   /// Whole card height (Settings → Card height); the chart gets what the
   /// header, tag row and footer leave.
@@ -114,15 +115,11 @@ class IssueCard extends StatelessWidget {
         const <GitHubIssue>[];
     // Unassigned issues wait for someone to pick them up, so they count
     // whatever the Status setting hides or the toolbar's role.
-    // In review issues to hand back to their QA creator (re-assign button);
-    // none until the QA team is known.
-    final reassignCount = switch (qaMembers) {
-      null => 0,
-      final qa =>
-        (repo.snapshot?.issues ?? const <GitHubIssue>[])
-            .where((issue) => issue.awaitsQaCreator(qa))
-            .length,
-    };
+    // In review issues to hand back to their QA creator, or to take RD off
+    // (re-assign button); each case waits for its team to load.
+    final reassignCount = (repo.snapshot?.issues ?? const <GitHubIssue>[])
+        .where((issue) => issue.handBack(qa: qaMembers, rd: rdMembers) != null)
+        .length;
     final newCount = (repo.snapshot?.issues ?? const <GitHubIssue>[])
         .where((issue) => issue.assignees.isEmpty)
         .length;
@@ -370,9 +367,7 @@ class IssueCard extends StatelessWidget {
             // is clipped, so bars don't squash mid-animation.
             AnimatedContainer(
               key: const ValueKey('card-chart'),
-              duration: animateHeight
-                  ? const Duration(milliseconds: 200)
-                  : Duration.zero,
+              duration: const Duration(milliseconds: 200),
               curve: Curves.easeInOut,
               height: collapsed ? 0 : chartHeight,
               clipBehavior: Clip.hardEdge,

@@ -71,12 +71,14 @@ RD 修好、把狀態改成 In review 之後，QA 開的單要交回開單的 QA
 - 開單者是 **QA** 的成員（Setting → Teams → QA，預設 `perfect-corp/qa`，可以設定多個 team）
 - 目前的 assignee 裡**沒有** QA 的成員
 
+另一種情況也會列出來：狀態是 **In review**、assignee 有多人且其中有 **RD** 的成員（Setting → Teams → RD）。這種只會把 RD 拿掉，其他 assignee 保留；如果 assignee 只有 RD，不會動，避免變成沒人負責。
+
 點按鈕會打開 **Batch re-assign** 頁面，列出這些 Issue：
 
 - 上方的 People 列跟 Open Issues 一樣：每個目前的 assignee 是一個頭像加數字的小標籤（滑鼠停上去看名字），點一下切換顯示／隱藏，例如把其他人都點掉，就只看某個人手上的 Issue。
 - 每一筆都有勾選框，預設全選；可以用 All / None 一次全選或全不選，也可以點右邊的圖示在 GitHub 開啟該 Issue。
 - **Batch re-assign** 只會處理目前顯示、而且有勾選的 Issue。
-- 按下 **Batch re-assign** 後，勾選的 Issue 會改成只指派給開單者（原本的 assignee 會被移除）。
+- 按下 **Batch re-assign** 後：QA 開的單改成只指派給開單者（原本的 assignee 會被移除）；RD 那種只把 RD 從 assignee 拿掉。每筆的 → 右邊就是改完後的 assignee。
 - 如果開單者沒有該 Repo 的權限，GitHub 無法指派給他，那一筆會顯示失敗原因並留在清單上。
 - 完成後會自動重新整理，已經交回的 Issue 會從清單消失。
 
@@ -103,7 +105,6 @@ RD 修好、把狀態改成 In review 之後，QA 開的單要交回開單的 QA
 | Menu Bar | 哪些數字要顯示在 macOS 選單列：Assigned Issues（指派給你的 Issue）、Action Required（指派給你或等你 Review 的 PR）、My PRs（你開的 PR）。預設前兩個；全部關閉就不顯示選單列圖示。**Compact**（預設開）：只顯示不為 0 的項目，全部是 0 時只顯示一顆北極星 |
 | Refresh Time | 自動更新間隔：5 / 10 / 30 / 60 分鐘，或關閉。預設 10 分鐘 |
 | Card Height | 卡片高度 |
-| Full Page | 一頁只顯示一張卡片，用 ← / → 或觸控板滑動切換，適合掛在大螢幕上 |
 | Count | 在長條圖上顯示數字 |
 | Teams | 各角色對應的 GitHub team（格式 `organization/team`，可以多個）。預設 RD：`perfect-corp/app-ap`、`perfect-corp/app-ai`；PM：`perfect-corp/pm`；QA：`perfect-corp/qa`。工具列的角色按鈕會用到；QA 也用在 Re-assign |
 | Notifications | 紅點亮起時發 macOS 通知。總開關之下分兩類個別開關：**Personal**（Assigned Issues、Action Required 有新項目）與 **Watched Repos**（監控的 Repo 出現新的未指派 Issue，即卡片紅色徽章增加）。預設開啟、只開 Personal。點通知會在 GitHub 開啟該項目，個人類的紅點同時消失。**Send Test Notification** 不受開關影響，可測試通知是否被 macOS 允許；被封鎖時可直接打開系統設定 |

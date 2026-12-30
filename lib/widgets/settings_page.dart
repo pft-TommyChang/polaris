@@ -447,19 +447,6 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       ),
       SettingsSection(
-        title: const Text('Layout'),
-        tiles: [
-          SettingsTile.switchTile(
-            key: const ValueKey('setting-full-page'),
-            leading: const Icon(Icons.fullscreen),
-            title: const Text('Full Page'),
-            description: const Text('One card per page; ← / → to flip'),
-            initialValue: value.fullPage,
-            onToggle: (full) => _update(value.copyWith(fullPage: full)),
-          ),
-        ],
-      ),
-      SettingsSection(
         title: const Text('Chart'),
         tiles: [
           SettingsTile.switchTile(

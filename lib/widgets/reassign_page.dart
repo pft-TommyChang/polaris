@@ -9,9 +9,11 @@ import 'filter_bar.dart';
 import 'github_link.dart';
 import 'toast.dart';
 
-/// A card's In review issues opened by QA but assigned to nobody from QA,
-/// each with a checkbox (all checked at first); Batch re-assign hands the
-/// checked ones back to their creators on GitHub.
+/// A card's In review issues to re-assign ([GitHubIssue.handBack]): opened
+/// by QA but assigned to nobody from QA (back to their creators), or with
+/// RD still assigned alongside others (RD taken off). Each has a checkbox
+/// (all checked at first); Batch re-assign changes the checked ones on
+/// GitHub.
 class ReassignPage extends StatefulWidget {
   const ReassignPage({
     super.key,
@@ -24,7 +26,7 @@ class ReassignPage extends StatefulWidget {
   final IssueMonitor monitor;
   final GitHubIssues github;
 
-  /// Who counts as QA (Setting → Teams → QA).
+  /// Who counts as QA and RD (Setting → Teams).
   final RoleTeams roleTeams;
 
   /// The card: its repo, narrowed to its tags.
@@ -56,19 +58,22 @@ class _ReassignPageState extends State<ReassignPage> {
           : issue.assignees.any(people.contains),
   };
 
-  List<GitHubIssue> get _issues =>
-      switch (widget.roleTeams.members(TeamRole.qa)) {
-        null => const [],
-        final qa => [
-          for (final issue
-              in widget.monitor.cardFor(widget.watch).snapshot?.issues ??
-                  const <GitHubIssue>[])
-            if (issue.awaitsQaCreator(qa)) issue,
-        ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt)),
-      };
+  /// [issue]'s assignees after Batch re-assign; null: not in the list.
+  List<String>? _target(GitHubIssue issue) => issue.handBack(
+    qa: widget.roleTeams.members(TeamRole.qa),
+    rd: widget.roleTeams.members(TeamRole.rd),
+  );
+
+  List<GitHubIssue> get _issues => [
+    for (final issue
+        in widget.monitor.cardFor(widget.watch).snapshot?.issues ??
+            const <GitHubIssue>[])
+      if (_target(issue) != null) issue,
+  ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
 
   Future<void> _reassign(List<GitHubIssue> issues) async {
     final toast = toaster(context);
+    final targets = {for (final issue in issues) issue.number: _target(issue)!};
     setState(() {
       _working.addAll(issues.map((issue) => issue.number));
       for (final issue in issues) {
@@ -79,16 +84,27 @@ class _ReassignPageState extends State<ReassignPage> {
     // One at a time: gentle on GitHub's rate limits, and each result shows
     // as it lands.
     for (final issue in issues) {
-      final creator = issue.author!;
+      final target = targets[issue.number]!;
       String? failure;
       try {
         final assigned = await widget.github.setAssignees(
           widget.watch.repository,
           issue.number,
-          [creator],
+          target,
         );
-        if (!assigned.any((a) => a.toLowerCase() == creator.toLowerCase())) {
-          failure = "GitHub couldn't assign $creator (no access to the repo?)";
+        final now = {for (final login in assigned) login.toLowerCase()};
+        final missing = target.where((l) => !now.contains(l.toLowerCase()));
+        final left = issue.assignees.where(
+          (login) =>
+              !target.any((t) => t.toLowerCase() == login.toLowerCase()) &&
+              now.contains(login.toLowerCase()),
+        );
+        if (missing.isNotEmpty) {
+          failure =
+              "GitHub couldn't assign ${missing.join(', ')} "
+              '(no access to the repo?)';
+        } else if (left.isNotEmpty) {
+          failure = "GitHub didn't take ${left.join(', ')} off";
         }
       } on GitHubFailure catch (error) {
         failure = error.summary;
@@ -106,7 +122,7 @@ class _ReassignPageState extends State<ReassignPage> {
     final failed = issues.length - done;
     toast(
       failed == 0
-          ? 'Re-assigned ${plural(done, 'issue')} to their creators'
+          ? 'Re-assigned ${plural(done, 'issue')}'
           : 'Re-assigned $done, ${plural(failed, 'issue')} failed',
     );
     // Re-assigned issues leave the list once GitHub reports them.
@@ -232,7 +248,7 @@ class _ReassignPageState extends State<ReassignPage> {
                     : issues.isEmpty
                     ? Center(
                         child: Text(
-                          'No In review issue waits for its QA creator.',
+                          'No In review issue to re-assign.',
                           style: TextStyle(color: scheme.onSurfaceVariant),
                         ),
                       )
@@ -241,6 +257,7 @@ class _ReassignPageState extends State<ReassignPage> {
                         separatorBuilder: (_, _) => const Divider(height: 1),
                         itemBuilder: (context, index) => _IssueTile(
                           issue: issues[index],
+                          target: _target(issues[index])!,
                           checked: !_unchecked.contains(issues[index].number),
                           working: _working.contains(issues[index].number),
                           failure: _failed[issues[index].number],
@@ -276,7 +293,7 @@ class _ReassignPageState extends State<ReassignPage> {
                   label: Text(
                     busy
                         ? 'Re-assigning…'
-                        : 'Batch re-assign ${checked.length} to creator',
+                        : 'Batch re-assign ${checked.length}',
                   ),
                 ),
               ),
@@ -291,6 +308,7 @@ class _ReassignPageState extends State<ReassignPage> {
 class _IssueTile extends StatelessWidget {
   const _IssueTile({
     required this.issue,
+    required this.target,
     required this.checked,
     required this.working,
     required this.failure,
@@ -300,6 +318,9 @@ class _IssueTile extends StatelessWidget {
   });
 
   final GitHubIssue issue;
+
+  /// Its assignees after Batch re-assign.
+  final List<String> target;
   final bool checked;
   final bool working;
   final String? failure;
@@ -340,7 +361,8 @@ class _IssueTile extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const SizedBox(height: 2),
-          // Current assignees → creator.
+          // Current assignees → after (the creator, or the others with RD
+          // taken off).
           Wrap(
             spacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -351,7 +373,12 @@ class _IssueTile extends StatelessWidget {
                 for (final login in issue.assignees)
                   person(login, issue.assigneeAvatars[login]),
               Icon(Icons.arrow_forward, size: 12, color: scheme.primary),
-              person(issue.author!, issue.authorAvatar),
+              for (final login in target)
+                person(
+                  login,
+                  issue.assigneeAvatars[login] ??
+                      (login == issue.author ? issue.authorAvatar : null),
+                ),
             ],
           ),
           if (failure case final failure?)
