@@ -192,7 +192,86 @@ typedef GitHubUser = ({String login, String? avatarUrl});
 
 /// A notifications check: whether anything changed since [etag] was read,
 /// the tag to send next time, and how long GitHub asks to wait.
-typedef NotificationsCheck = ({bool changed, String? etag, Duration wait});
+typedef NotificationsCheck = ({
+  bool changed,
+  String? etag,
+  Duration wait,
+
+  /// The unread threads (first page) when [changed]; null when unchanged.
+  List<GitHubNotification>? unread,
+});
+
+/// An unread thread in the account's GitHub notifications: one issue, PR
+/// or discussion, whatever happened in it last.
+typedef GitHubNotification = ({
+  String id,
+
+  /// Why it reached me: `mention`, `team_mention`, `assign`, `comment`…
+  String reason,
+  String title,
+
+  /// "owner/name".
+  String repository,
+
+  /// `Issue`, `PullRequest`, `Discussion`…
+  String type,
+
+  /// The issue or PR on github.com (the repo's page when unknown).
+  Uri url,
+
+  /// The API address of its latest comment (or the issue itself), if any.
+  String? latestComment,
+  DateTime updatedAt,
+});
+
+/// A comment (or an issue's own text): who wrote it, what it says, and
+/// where it is on github.com.
+typedef GitHubComment = ({String author, String body, Uri url});
+
+/// The unread threads in a `GET /notifications` answer.
+List<GitHubNotification> parseNotifications(Object? json) => [
+  if (json is List)
+    for (final thread in json.whereType<Map<String, dynamic>>())
+      if (thread['unread'] != false) _parseThread(thread),
+];
+
+GitHubNotification _parseThread(Map<String, dynamic> thread) {
+  final subject = thread['subject'] as Map<String, dynamic>? ?? const {};
+  final repository =
+      (thread['repository'] as Map<String, dynamic>?)?['full_name']
+          as String? ??
+      '';
+  return (
+    id: '${thread['id']}',
+    reason: thread['reason'] as String? ?? '',
+    title: subject['title'] as String? ?? '',
+    repository: repository,
+    type: subject['type'] as String? ?? '',
+    url: webUrlOf(subject['url'] as String?, repository),
+    latestComment: subject['latest_comment_url'] as String?,
+    updatedAt:
+        DateTime.tryParse(thread['updated_at'] as String? ?? '') ??
+        DateTime.now(),
+  );
+}
+
+/// An API address (`api.github.com/repos/o/r/issues/1`, `…/pulls/1`) on
+/// github.com (`github.com/o/r/issues/1`, `…/pull/1`); the repo's page
+/// when there's none or it's something else.
+Uri webUrlOf(String? api, String repository) {
+  final segments = api == null ? null : Uri.tryParse(api)?.pathSegments;
+  return switch (segments) {
+    ['repos', final owner, final name, 'issues', final number] => Uri.https(
+      'github.com',
+      '/$owner/$name/issues/$number',
+    ),
+    ['repos', final owner, final name, 'pulls', final number] => Uri.https(
+      'github.com',
+      '/$owner/$name/pull/$number',
+    ),
+    _ => Uri.https('github.com', '/$repository'),
+  };
+}
 
 /// Search results: how many match, and the matched items' ids.
 typedef SearchResult = ({
@@ -740,12 +819,43 @@ class GitHubIssues {
       multiLine: true,
     ).firstMatch(output)?.group(1);
     final seconds = int.tryParse(header('X-Poll-Interval') ?? '') ?? 60;
+    List<GitHubNotification>? unread;
+    if (status == 200) {
+      // The body follows the headers' blank line.
+      final split = RegExp(r'\r?\n\r?\n').firstMatch(output);
+      try {
+        unread = parseNotifications(
+          jsonDecode(split == null ? '' : output.substring(split.end)),
+        );
+      } on FormatException {
+        unread = null;
+      } on TypeError {
+        unread = null;
+      }
+    }
     return (
       changed: status == 200,
       etag: header('ETag') ?? etag,
       wait: Duration(seconds: max(seconds, 60)),
+      unread: unread,
     );
   }
+
+  /// The comment (or issue) at [api], a notification's latest comment.
+  Future<GitHubComment> comment(String api) => _api(
+    api.replaceFirst(RegExp(r'^https://api\.github\.com/'), ''),
+    (json) => (
+      author:
+          (json['user'] as Map<String, dynamic>?)?['login'] as String? ?? '',
+      body: json['body'] as String? ?? '',
+      url: Uri.parse(json['html_url'] as String),
+    ),
+  );
+
+  /// Marks notification thread [id] as read on GitHub (github.com's
+  /// inbox too).
+  Future<void> markThreadRead(String id) =>
+      _api('notifications/threads/$id', (_) {}, method: 'PATCH');
 
   /// The newest published (non-draft, non-prerelease) release.
   Future<GitHubRelease> latestRelease(String repository) => _api(
@@ -946,6 +1056,8 @@ class GitHubIssues {
     }
     try {
       final body = result[1] as String;
+      // No content (a PATCH's 205): nothing to read.
+      if (body.trim().isEmpty) return parse(null);
       return parse(
         jq == null
             ? jsonDecode(body)

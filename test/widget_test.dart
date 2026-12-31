@@ -581,6 +581,7 @@ void main() {
       await toggle(NotifyKind.actionPrs);
       expect(store.viewSettings?.badge, {
         NotifyKind.assignedIssues,
+        NotifyKind.mentions,
         NotifyKind.newIssues,
       });
       expect(badge, 1);
@@ -844,6 +845,259 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
     expect(assignedCount('1'), findsOneWidget);
+  });
+
+  testWidgets('menu bar menu: a Mentions section while there are unread '
+      'ones; picking one opens and reads it', (tester) async {
+    const channel = MethodChannel('polaris/window');
+    Map<Object?, Object?>? sent;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      if (call.method == 'setMenuBar') {
+        sent = call.arguments as Map<Object?, Object?>;
+      }
+      return null;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    final github = _GitHubFixture()
+      ..unread.addAll([
+        for (var i = 1; i <= 12; i++)
+          (
+            id: '$i',
+            reason: 'mention',
+            title: 'Thread $i',
+            repository: 'example/first',
+            type: 'Issue',
+            url: Uri.parse('https://github.com/example/first/issues/$i'),
+            latestComment: i == 12 ? 'https://api.github.com/c/12' : null,
+            updatedAt: DateTime.utc(2026, 1, 1, 0, i),
+          ),
+      ])
+      ..comments['https://api.github.com/c/12'] = (
+        author: 'someone',
+        body: '@example-user hi',
+        url: Uri.parse(
+          'https://github.com/example/first/issues/12#issuecomment-1',
+        ),
+      );
+    final monitor = IssueMonitor(
+      watches: const [IssueWatch.tagged('example/first')],
+      openIssues: (_) async => const IssueSnapshot([]),
+    );
+    await tester.pumpWidget(
+      PolarisApp(monitor: monitor, github: github, store: _MemoryStore()),
+    );
+    await tester.pumpAndSettle();
+
+    List<Map<Object?, Object?>> mentions() => [
+      for (final mention in sent!['mentions'] as List)
+        mention as Map<Object?, Object?>,
+    ];
+    // Newest first, ten of the twelve.
+    expect(sent!['mentionCount'], 12);
+    expect(mentions(), hasLength(10));
+    expect(mentions().first, {
+      'id': '12',
+      'title': 'Thread 12',
+      'detail': 'first #12 · @someone',
+    });
+
+    Future<void> pick(String id) async {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(MethodCall('menuBarOpen', id)),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await pick('mention:12');
+    expect(
+      github.openedUrls.last,
+      Uri.parse('https://github.com/example/first/issues/12#issuecomment-1'),
+    );
+    expect(github.readThreads, ['12']);
+    expect(sent!['mentionCount'], 11);
+
+    await pick('mentions:all');
+    expect(github.openedUrls.last.path, '/notifications');
+
+    // Mark All as Read: the section goes away.
+    await pick('mentions:read');
+    expect(github.readThreads, hasLength(12));
+    expect(sent!['mentionCount'], 0);
+    expect(mentions(), isEmpty);
+  });
+
+  testWidgets('@ counter: only while mentions are unread; opening one reads '
+      'it; new ones notify', (tester) async {
+    const channel = MethodChannel('polaris/window');
+    final posted = <Map<Object?, Object?>>[];
+    var badge = 0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      if (call.method == 'notify') {
+        posted.add(call.arguments as Map<Object?, Object?>);
+      }
+      if (call.method == 'setDockBadge') badge = call.arguments as int;
+      return null;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    GitHubNotification thread(String id, String reason, int minute) => (
+      id: id,
+      reason: reason,
+      title: 'Thread $id',
+      repository: 'example/first',
+      type: 'Issue',
+      url: Uri.parse('https://github.com/example/first/issues/$id'),
+      latestComment: 'https://api.github.com/comments/$id',
+      updatedAt: DateTime.utc(2026, 1, 1, 0, minute),
+    );
+    GitHubComment comment(String id, String body) => (
+      author: 'someone',
+      body: body,
+      url: Uri.parse(
+        'https://github.com/example/first/issues/$id#issuecomment-$id',
+      ),
+    );
+    final github = _GitHubFixture()
+      ..unread.addAll([
+        thread('1', 'mention', 1),
+        thread('2', 'assign', 2),
+        thread('3', 'team_mention', 3),
+      ])
+      ..comments['https://api.github.com/comments/1'] = comment(
+        '1',
+        '@example-user take a look',
+      );
+    final monitor = IssueMonitor(
+      watches: const [IssueWatch.tagged('example/first')],
+      openIssues: (_) async => const IssueSnapshot([]),
+    );
+    await tester.pumpWidget(
+      PolarisApp(monitor: monitor, github: github, store: _MemoryStore()),
+    );
+    await tester.pumpAndSettle();
+
+    // Unread at launch: listed (team ones off by default), not notified.
+    final counter = find.byKey(const ValueKey('work-mentions'));
+    expect(
+      find.descendant(of: counter, matching: find.text('1')),
+      findsOneWidget,
+    );
+    expect(badge, 1);
+    expect(posted, isEmpty);
+
+    await tester.tap(counter);
+    await tester.pumpAndSettle();
+    expect(find.text('Thread 1'), findsOneWidget);
+    expect(find.text('Thread 3'), findsNothing);
+    expect(find.textContaining('@someone'), findsOneWidget);
+
+    // Opened: at its comment, read on GitHub, and the @ goes away.
+    await tester.tap(find.byKey(const ValueKey('mention-1')));
+    await tester.pumpAndSettle();
+    expect(
+      github.openedUrls.last,
+      Uri.parse('https://github.com/example/first/issues/1#issuecomment-1'),
+    );
+    expect(github.readThreads, ['1']);
+    expect(counter, findsNothing);
+    expect(badge, 0);
+
+    // A new mention arrives: a notification. A later comment in a
+    // mentioned thread that doesn't @ me lists quietly.
+    github
+      ..unread.addAll([thread('4', 'mention', 4), thread('5', 'mention', 5)])
+      ..comments['https://api.github.com/comments/4'] = comment(
+        '4',
+        'cc @Example-User',
+      )
+      ..comments['https://api.github.com/comments/5'] = comment('5', 'thanks!');
+    github.notifications++;
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: counter, matching: find.text('2')),
+      findsOneWidget,
+    );
+    expect(posted, hasLength(1));
+    expect(posted.single['title'], '@someone mentioned you');
+    expect(posted.single['kind'], 'mentions');
+  });
+
+  testWidgets('@ list fits a small window: titles wrap to two lines, many '
+      'mentions scroll above the actions', (tester) async {
+    // The window itself (MediaQuery too), not only the surface.
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(380, 420);
+    addTearDown(tester.view.reset);
+    final github = _GitHubFixture()
+      ..unread.addAll([
+        for (var i = 1; i <= 30; i++)
+          (
+            id: '$i',
+            reason: 'mention',
+            title:
+                'fix(flux): report jobs that fail before they start so '
+                'nobody waits on them forever, number $i',
+            repository: 'example/a-rather-long-repository-name',
+            type: 'Issue',
+            url: Uri.parse('https://github.com/example/first/issues/$i'),
+            latestComment: null,
+            updatedAt: DateTime.utc(2026, 1, 1, 0, i),
+          ),
+      ]);
+    final monitor = IssueMonitor(
+      watches: const [IssueWatch.tagged('example/first')],
+      openIssues: (_) async => const IssueSnapshot([]),
+    );
+    await tester.pumpWidget(
+      PolarisApp(monitor: monitor, github: github, store: _MemoryStore()),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('work-mentions')));
+    await tester.pumpAndSettle();
+
+    // Inside the window, both ways.
+    final list = tester.getRect(find.byKey(const ValueKey('mentions-list')));
+    expect(list.left, greaterThanOrEqualTo(0));
+    expect(list.right, lessThanOrEqualTo(380));
+    expect(list.bottom, lessThan(420));
+    final title = tester.widget<Text>(find.textContaining('number 30').first);
+    expect(title.maxLines, 2);
+    // The actions show without scrolling; the newest mention is first.
+    final markAll = find.byKey(const ValueKey('mentions-mark-all-read'));
+    expect(tester.getRect(markAll).bottom, lessThanOrEqualTo(420));
+    expect(tester.getRect(markAll).top, greaterThan(list.bottom));
+    expect(
+      tester.getRect(find.byKey(const ValueKey('mention-30'))).top,
+      lessThan(tester.getRect(find.byKey(const ValueKey('mention-29'))).top),
+    );
+    // The oldest is further down the list, reached by scrolling.
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('mention-1')),
+      200,
+      scrollable: find.descendant(
+        of: find.byKey(const ValueKey('mentions-list')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(find.byKey(const ValueKey('mention-1')).hitTestable(), findsOne);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('the login shows in full or not at all', (tester) async {
@@ -3526,7 +3780,28 @@ class _GitHubFixture extends GitHubIssues {
       changed: etag != current,
       etag: current,
       wait: const Duration(minutes: 1),
+      unread: etag != current ? [...unread] : null,
     );
+  }
+
+  /// Unread notification threads; none unless a test sets them.
+  final unread = <GitHubNotification>[];
+
+  /// Latest comments by API address, for mentions.
+  final comments = <String, GitHubComment>{};
+
+  /// Threads marked read.
+  final readThreads = <String>[];
+
+  @override
+  Future<GitHubComment> comment(String api) async =>
+      comments[api] ?? (throw const GitHubFailure('missing'));
+
+  @override
+  Future<void> markThreadRead(String id) async {
+    readThreads.add(id);
+    unread.removeWhere((thread) => thread.id == id);
+    notifications++;
   }
 
   @override

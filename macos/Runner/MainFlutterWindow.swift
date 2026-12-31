@@ -132,7 +132,9 @@ class MainFlutterWindow: NSWindow {
           spacing: arguments?["spacing"] as? Double ?? 6,
           star: arguments?["star"] as? Bool ?? false,
           projects: arguments?["projects"] as? [[String: Any]] ?? [],
-          account: arguments?["account"] as? String)
+          account: arguments?["account"] as? String,
+          mentions: arguments?["mentions"] as? [[String: Any]] ?? [],
+          mentionCount: arguments?["mentionCount"] as? Int ?? 0)
         result(nil)
       // Settings → Theme also restyles the native title bar, like Sirius.
       // "system" clears the override so the window follows macOS again.
@@ -285,6 +287,9 @@ final class MenuBarController: NSObject {
   private var account: String?
   /// The dashboard's cards: name, tags, count (or null), unassigned.
   private var projects: [[String: Any]] = []
+  /// Unread @mentions shown (id, title, detail), of [mentionCount].
+  private var mentions: [[String: Any]] = []
+  private var mentionCount = 0
 
   /// Menu bar icon size (points), about the height of other apps' icons.
   private static let barIconSize: CGFloat = 15
@@ -312,11 +317,14 @@ final class MenuBarController: NSObject {
   /// [projects]: the dashboard's cards, listed under the counters.
   func update(
     _ entries: [[String: Any]], spacing: Double, star: Bool = false,
-    projects: [[String: Any]] = [], account: String? = nil
+    projects: [[String: Any]] = [], account: String? = nil,
+    mentions: [[String: Any]] = [], mentionCount: Int = 0
   ) {
     self.entries = entries
     self.account = account
     self.projects = projects
+    self.mentions = mentions
+    self.mentionCount = mentionCount
     let inBar = entries.filter { $0["inBar"] as? Bool == true }
     guard !inBar.isEmpty || star else {
       if let item = statusItem { NSStatusBar.system.removeStatusItem(item) }
@@ -605,6 +613,7 @@ final class MenuBarController: NSObject {
       item.image = icon(entry, size: 13)
       menu.addItem(item)
     }
+    addMentions(to: menu)
     if !projects.isEmpty {
       menu.addItem(.separator())
       menu.addItem(Self.sectionHeader("Projects"))
@@ -644,6 +653,58 @@ final class MenuBarController: NSObject {
         title: "Quit Polaris", action: #selector(NSApplication.terminate(_:)),
         keyEquivalent: "q"))
     return menu
+  }
+
+  /// GitHub's purple, on a light or dark menu (the app's @ counter).
+  private static let mentionColor = NSColor(name: nil) { appearance in
+    appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+      ? MenuBarController.color(argb: 0xffab7df8)
+      : MenuBarController.color(argb: 0xff8250df)
+  }
+
+  /// Only while there are unread @mentions: a Mentions section, one row
+  /// each (title; where and who below it), "N more on GitHub…" past the
+  /// ones sent, and Mark All as Read. Picking a row opens it and reads it.
+  private func addMentions(to menu: NSMenu) {
+    guard !mentions.isEmpty else { return }
+    menu.addItem(.separator())
+    menu.addItem(Self.sectionHeader("Mentions"))
+    let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+      .applying(NSImage.SymbolConfiguration(paletteColors: [Self.mentionColor]))
+    let icon = NSImage(systemSymbolName: "at", accessibilityDescription: "Mention")?
+      .withSymbolConfiguration(config)
+    for mention in mentions {
+      let title = mention["title"] as? String ?? ""
+      let detail = mention["detail"] as? String ?? ""
+      // A long title would widen the whole menu: cut it short.
+      let short = title.count > 60 ? String(title.prefix(59)) + "…" : title
+      let item = NSMenuItem(title: short, action: #selector(open(_:)), keyEquivalent: "")
+      item.target = self
+      item.representedObject = "mention:\(mention["id"] as? String ?? "")"
+      item.image = icon
+      item.toolTip = title
+      if #available(macOS 14.4, *) {
+        item.subtitle = detail
+      } else {
+        item.toolTip = "\(title)\n\(detail)"
+      }
+      menu.addItem(item)
+    }
+    let more = mentionCount - mentions.count
+    if more > 0 {
+      let all = NSMenuItem(
+        title: "\(more) more on GitHub…", action: #selector(open(_:)), keyEquivalent: "")
+      all.target = self
+      all.representedObject = "mentions:all"
+      menu.addItem(all)
+    }
+    let read = NSMenuItem(
+      title: "Mark All as Read", action: #selector(open(_:)), keyEquivalent: "")
+    read.target = self
+    read.representedObject = "mentions:read"
+    read.image = NSImage(
+      systemSymbolName: "checkmark.circle", accessibilityDescription: nil)
+    menu.addItem(read)
   }
 
   @objc private func open(_ sender: NSMenuItem) {

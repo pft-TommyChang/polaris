@@ -230,6 +230,11 @@ class _SettingsPageState extends State<SettingsPage> {
           color: WorkCounters.colorOf(work, Theme.of(context).brightness),
           size: 20,
         ),
+        null when kind == NotifyKind.mentions => Icon(
+          Icons.alternate_email,
+          size: 20,
+          color: WorkCounters.mentionColor(Theme.of(context).brightness),
+        ),
         null => const Icon(
           Icons.add_circle_outline,
           size: 20,
@@ -277,6 +282,20 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         for (final kind in NotifyKind.values)
           if (kind.personal) kindTile(kind),
+        // Whether they list at all, so not under the main switch.
+        SettingsTile.switchTile(
+          key: const ValueKey('setting-team-mentions'),
+          leading: const SizedBox.square(
+            dimension: 24,
+            child: Center(child: Icon(Icons.groups_outlined, size: 20)),
+          ),
+          title: titled(
+            'Team Mentions',
+            'Personal · An @team I\'m in counts as a mention too',
+          ),
+          initialValue: value.teamMentions,
+          onToggle: (on) => _update(value.copyWith(teamMentions: on)),
+        ),
         for (final kind in NotifyKind.values)
           if (!kind.personal) kindTile(kind),
         SettingsTile(
@@ -304,7 +323,9 @@ class _SettingsPageState extends State<SettingsPage> {
       title: _titled(
         context,
         kind.title,
-        kind.personal
+        kind == NotifyKind.mentions
+            ? 'Personal · Unread mentions'
+            : kind.personal
             ? 'Personal · New ones I haven\'t opened yet'
             : 'Repo · New unassigned issues since I last opened the '
                   'card\'s red badge',

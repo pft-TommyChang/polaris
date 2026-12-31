@@ -120,6 +120,9 @@ class _DashboardState extends State<Dashboard> {
     _syncMenuBar();
     _syncDockBadge();
     _work.onNew = _notifyWork;
+    _work.onMentions = _notifyMentions;
+    _followTeamMentions();
+    widget.settings.addListener(_followTeamMentions);
     widget.monitor.onNewUnassigned = _notifyNewIssues;
     onNotificationOpen(_openNotification);
     onMenuBarCheckUpdates(_checkForUpdates);
@@ -142,6 +145,7 @@ class _DashboardState extends State<Dashboard> {
     widget.settings.removeListener(_syncMenuBar);
     widget.monitor.removeListener(_syncMenuBar);
     widget.settings.removeListener(_syncDockBadge);
+    widget.settings.removeListener(_followTeamMentions);
     widget.monitor.removeListener(_followUnassigned);
     _seenUnassigned.dispose();
     onMenuBarOpen(null);
@@ -191,6 +195,36 @@ class _DashboardState extends State<Dashboard> {
     openGitHubLink(context, widget.github, kind.url(login));
   }
 
+  /// Setting → Notifications → Team Mentions: whether @org/team ones list.
+  void _followTeamMentions() =>
+      _work.teamMentions = widget.settings.value.teamMentions;
+
+  /// Opens [mention] on GitHub (at its latest comment) and marks it read
+  /// there, so it leaves the @ list (and GitHub's inbox).
+  void _openMention(Mention mention) {
+    if (!mounted) return;
+    openGitHubLink(context, widget.github, mention.url);
+    final toast = toaster(context);
+    _work.markMentionRead(mention).then((read) {
+      if (!read) toast("Couldn't mark the mention as read on GitHub");
+    });
+  }
+
+  void _markAllMentionsRead() {
+    if (!mounted) return;
+    final toast = toaster(context);
+    _work.markAllMentionsRead().then((failed) {
+      if (failed > 0) {
+        toast("Couldn't mark ${plural(failed, 'mention')} as read on GitHub");
+      }
+    });
+  }
+
+  /// GitHub's notifications, filtered to mentions.
+  static final _mentionsUrl = Uri.https('github.com', '/notifications', {
+    'query': 'reason:mention',
+  });
+
   /// Set when a counter was opened on GitHub: the user may act there (close
   /// an issue, merge a PR) without GitHub notifying them of their own
   /// change, so the counts reload once they come back to Polaris.
@@ -206,9 +240,23 @@ class _DashboardState extends State<Dashboard> {
 
   /// A menu bar menu pick: a work counter's id, `project:[index]` for a
   /// card (opens what its total counts on GitHub), or `projectNew:[index]`
-  /// for its red New count (its unassigned issues, like the card's badge).
+  /// for its red New count (its unassigned issues, like the card's badge),
+  /// `mention:[id]` for an @mention (opened and read), or `mentions:all` /
+  /// `mentions:read` for the Mentions section's last rows.
   void _openWorkNamed(String name) {
     if (WorkKind.values.asNameMap()[name] case final kind?) _openWork(kind);
+    if (name.startsWith('mention:')) {
+      final id = name.substring('mention:'.length);
+      for (final mention in _work.mentions) {
+        if (mention.id == id) _openMention(mention);
+      }
+      return;
+    }
+    if (name == 'mentions:all' && mounted) {
+      openGitHubLink(context, widget.github, _mentionsUrl);
+      return;
+    }
+    if (name == 'mentions:read') return _markAllMentionsRead();
     if (name.startsWith('projectNew:') && mounted) {
       final index = int.tryParse(name.substring('projectNew:'.length));
       if (index == null || index >= widget.monitor.watches.length) return;
@@ -306,6 +354,34 @@ class _DashboardState extends State<Dashboard> {
     ).ignore();
   }
 
+  /// New @mentions: a notification, if Setting → Notifications wants one.
+  void _notifyMentions(String login, List<Mention> mentions) {
+    const kind = NotifyKind.mentions;
+    if (!widget.settings.value.notifies(kind)) return;
+    final single = mentions.length == 1 ? mentions.single : null;
+    final author = single?.comment?.author;
+    postNotification(
+      title: switch (single) {
+        null => '${mentions.length} new mentions',
+        _ when single.isTeam => 'Your team was mentioned',
+        _ when author != null && author.isNotEmpty => '@$author mentioned you',
+        _ => 'You were mentioned',
+      },
+      subtitle: single == null
+          ? null
+          : '${single.thread.repository} · ${single.place}',
+      body: single == null
+          ? notificationBody([for (final m in mentions) m.thread.title])
+          : [
+              single.thread.title,
+              if (single.comment?.body case final body?)
+                body.replaceAll(RegExp(r'\s+'), ' ').trim(),
+            ].join('\n'),
+      kind: kind.name,
+      url: single?.url ?? _mentionsUrl,
+    ).ignore();
+  }
+
   /// A card's red badge went up: a notification, if Setting →
   /// Notifications wants repo ones.
   void _notifyNewIssues(String repository, List<GitHubIssue> issues) {
@@ -333,6 +409,12 @@ class _DashboardState extends State<Dashboard> {
     if (work != null && _work.login != null) {
       _work.markSeen(work);
       _recheckWork = true;
+    }
+    // One mention: it's read now, like opening it from the @ list.
+    if (tap.kind == NotifyKind.mentions.name) {
+      for (final mention in _work.mentions) {
+        if (mention.url == tap.url) _work.markMentionRead(mention).ignore();
+      }
     }
     // New Issues: the URL names the repo (github.com/owner/repo/…).
     if (tap.url?.pathSegments case [
@@ -393,8 +475,24 @@ class _DashboardState extends State<Dashboard> {
         ),
     ];
     final account = _work.login;
+    final allMentions = _work.mentions;
+    final mentions = <MenuBarMention>[
+      for (final mention in allMentions.take(10))
+        (
+          id: mention.id,
+          title: mention.thread.title,
+          detail: [
+            mention.place,
+            if (mention.isTeam) 'Team',
+            if (mention.comment?.author case final author?
+                when author.isNotEmpty)
+              '@$author',
+          ].join(' · '),
+        ),
+    ];
     final shown =
-        '$account $entries $projects ${settings.menuBarSpacing} $star';
+        '$account $entries $projects ${settings.menuBarSpacing} $star '
+        '$mentions ${allMentions.length}';
     if (shown == _menuBarShown) return;
     _menuBarShown = shown;
     updateMenuBar(
@@ -403,6 +501,8 @@ class _DashboardState extends State<Dashboard> {
       star: star,
       projects: projects,
       account: account,
+      mentions: mentions,
+      mentionCount: allMentions.length,
     );
   }
 
@@ -435,9 +535,12 @@ class _DashboardState extends State<Dashboard> {
     var count = 0;
     for (final kind
         in settings.badgeOn ? settings.badge : const <NotifyKind>{}) {
-      count += switch (kind.work) {
-        final work? => _work.unseen(work),
-        null => _seenUnassigned.unseen(widget.monitor.repositories),
+      count += switch (kind) {
+        NotifyKind.mentions => _work.mentions.length,
+        NotifyKind.newIssues => _seenUnassigned.unseen(
+          widget.monitor.repositories,
+        ),
+        _ => _work.unseen(kind.work!),
       };
     }
     if (count == _dockBadgeShown) return;
@@ -913,6 +1016,13 @@ class _DashboardState extends State<Dashboard> {
                                 trailing: (login) => WorkCounters(
                                   work: _work,
                                   onOpen: _openWork,
+                                  onOpenMention: _openMention,
+                                  onMarkAllMentionsRead: _markAllMentionsRead,
+                                  onOpenAllMentions: () => openGitHubLink(
+                                    context,
+                                    widget.github,
+                                    _mentionsUrl,
+                                  ),
                                 ),
                               ),
                             ),

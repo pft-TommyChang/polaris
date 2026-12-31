@@ -44,6 +44,7 @@ class ViewSettings {
     this.notify = defaultNotify,
     this.badgeOn = true,
     this.badge = defaultBadge,
+    this.teamMentions = false,
     this.autoUpdate = true,
     this.skippedVersion,
   });
@@ -77,6 +78,8 @@ class ViewSettings {
     notify: switch (json['notify']) {
       final List<dynamic> names => {
         for (final name in names) ?NotifyKind.values.asNameMap()[name],
+        // Saved before Mentions existed: on, like a fresh install.
+        if (!json.containsKey('teamMentions')) NotifyKind.mentions,
       },
       _ => defaultNotify,
     },
@@ -84,9 +87,11 @@ class ViewSettings {
     badge: switch (json['badge']) {
       final List<dynamic> names => {
         for (final name in names) ?NotifyKind.values.asNameMap()[name],
+        if (!json.containsKey('teamMentions')) NotifyKind.mentions,
       },
       _ => defaultBadge,
     },
+    teamMentions: json['teamMentions'] == true,
     autoUpdate: json['autoUpdate'] != false,
     skippedVersion: switch (json['skippedVersion']) {
       final String version when version.isNotEmpty => version,
@@ -177,6 +182,7 @@ class ViewSettings {
   static const defaultNotify = {
     NotifyKind.assignedIssues,
     NotifyKind.actionPrs,
+    NotifyKind.mentions,
   };
 
   /// Setting → Badge's main switch: off, the Dock icon has no red number.
@@ -187,7 +193,15 @@ class ViewSettings {
   final Set<NotifyKind> badge;
 
   /// The personal ones; a repo's unassigned issues are a team's backlog.
-  static const defaultBadge = {NotifyKind.assignedIssues, NotifyKind.actionPrs};
+  static const defaultBadge = {
+    NotifyKind.assignedIssues,
+    NotifyKind.actionPrs,
+    NotifyKind.mentions,
+  };
+
+  /// Setting → Notifications → Team Mentions: an @org/team I'm in counts
+  /// as a mention too. Off by default: those @ a whole team at once.
+  final bool teamMentions;
 
   /// Setting → About → Auto Update (the default): checks for a newer
   /// release shortly after launch and daily, and asks to install it.
@@ -232,6 +246,7 @@ class ViewSettings {
     Set<NotifyKind>? notify,
     bool? badgeOn,
     Set<NotifyKind>? badge,
+    bool? teamMentions,
     bool? autoUpdate,
     String? Function()? skippedVersion,
   }) => ViewSettings(
@@ -249,6 +264,7 @@ class ViewSettings {
     notify: notify ?? this.notify,
     badgeOn: badgeOn ?? this.badgeOn,
     badge: badge ?? this.badge,
+    teamMentions: teamMentions ?? this.teamMentions,
     autoUpdate: autoUpdate ?? this.autoUpdate,
     skippedVersion: skippedVersion == null
         ? this.skippedVersion
@@ -292,6 +308,7 @@ class ViewSettings {
       for (final kind in NotifyKind.values)
         if (badge.contains(kind)) kind.name,
     ],
+    'teamMentions': teamMentions,
     'autoUpdate': autoUpdate,
     'skippedVersion': ?skippedVersion,
   };
@@ -313,6 +330,7 @@ class ViewSettings {
       setEquals(other.notify, notify) &&
       other.badgeOn == badgeOn &&
       setEquals(other.badge, badge) &&
+      other.teamMentions == teamMentions &&
       other.autoUpdate == autoUpdate &&
       other.skippedVersion == skippedVersion;
 
@@ -339,6 +357,7 @@ class ViewSettings {
     Object.hashAllUnordered(notify),
     badgeOn,
     Object.hashAllUnordered(badge),
+    teamMentions,
     autoUpdate,
     skippedVersion,
   );

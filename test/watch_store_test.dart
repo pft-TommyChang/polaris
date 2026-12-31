@@ -79,7 +79,11 @@ void main() {
     expect(defaults.menuBar, {WorkKind.assignedIssues, WorkKind.actionPrs});
     // Notifications: on, for the personal red dots only.
     expect(defaults.notificationsOn, isTrue);
-    expect(defaults.notify, {NotifyKind.assignedIssues, NotifyKind.actionPrs});
+    expect(defaults.notify, {
+      NotifyKind.assignedIssues,
+      NotifyKind.actionPrs,
+      NotifyKind.mentions,
+    });
     expect(defaults.notifies(NotifyKind.newIssues), isFalse);
     expect(
       defaults.copyWith(notificationsOn: false).notifies(NotifyKind.actionPrs),

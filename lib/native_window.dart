@@ -106,6 +106,11 @@ typedef MenuBarProject = ({
   int unassigned,
 });
 
+/// An unread @mention in the menu bar item's menu: its title and, under
+/// it, where, who and when. Picking it sends `menuBarOpen` with
+/// `mention:[id]`.
+typedef MenuBarMention = ({String id, String title, String detail});
+
 /// One work counter for Polaris' macOS menu bar item and its menu.
 typedef MenuBarEntry = ({
   String id,
@@ -127,19 +132,27 @@ typedef MenuBarEntry = ({
 /// Polaris' star (compact mode, every counter at 0). [spacing]: points
 /// between two counters in the bar. [projects]: the cards, listed in the
 /// menu under the counters. [account]: the signed-in login, the counters'
-/// header in the menu.
+/// header in the menu. [mentions]: the unread @mentions shown (up to 10),
+/// of [mentionCount] in all; a Mentions section only while there are some.
 Future<void> updateMenuBar(
   List<MenuBarEntry> entries, {
   double spacing = 6,
   bool star = false,
   List<MenuBarProject> projects = const [],
   String? account,
+  List<MenuBarMention> mentions = const [],
+  int mentionCount = 0,
 }) async {
   try {
     await _channel.invokeMethod('setMenuBar', {
       'spacing': spacing,
       'star': star,
       'account': account,
+      'mentionCount': mentionCount,
+      'mentions': [
+        for (final mention in mentions)
+          {'id': mention.id, 'title': mention.title, 'detail': mention.detail},
+      ],
       'projects': [
         for (final project in projects)
           {

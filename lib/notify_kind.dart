@@ -21,6 +21,14 @@ enum NotifyKind {
     work: WorkKind.actionPrs,
   ),
 
+  /// Someone @mentions me: an unread mention in my GitHub notifications
+  /// (the @ counter, shown only while there are some).
+  mentions(
+    'Mentions',
+    description: 'Someone @mentions me in an issue or PR',
+    personal: true,
+  ),
+
   /// A new unassigned issue in a watched repo (a card's red badge).
   newIssues(
     'New Issues',
