@@ -33,6 +33,7 @@ class ViewSettings {
     this.refreshMinutes = defaultRefreshMinutes,
     this.cardHeight = defaultCardHeight,
     this.showCounts = true,
+    this.groupByLabel = false,
     this.themeMode = ThemeMode.system,
     this.teams = const {},
     this.role,
@@ -58,6 +59,7 @@ class ViewSettings {
       _ => defaultCardHeight,
     },
     showCounts: json['showCounts'] != false,
+    groupByLabel: json['groupByLabel'] == true,
     themeMode: ThemeMode.values.asNameMap()[json['theme']] ?? ThemeMode.system,
     teams: {for (final role in TeamRole.values) role: ?_savedTeams(json, role)},
     role: TeamRole.values.asNameMap()[json['role']],
@@ -130,6 +132,10 @@ class ViewSettings {
 
   /// Numbers inside each bar segment, like Sirius' count option.
   final bool showCounts;
+
+  /// The toolbar's bar toggle: each card's bars are its issues' labels
+  /// instead of their assignees.
+  final bool groupByLabel;
 
   /// Light, dark, or following macOS (Settings → Appearance).
   final ThemeMode themeMode;
@@ -223,6 +229,7 @@ class ViewSettings {
     int? refreshMinutes,
     double? cardHeight,
     bool? showCounts,
+    bool? groupByLabel,
     ThemeMode? themeMode,
     Map<TeamRole, List<String>>? teams,
     TeamRole? Function()? role,
@@ -240,6 +247,7 @@ class ViewSettings {
     refreshMinutes: refreshMinutes ?? this.refreshMinutes,
     cardHeight: cardHeight ?? this.cardHeight,
     showCounts: showCounts ?? this.showCounts,
+    groupByLabel: groupByLabel ?? this.groupByLabel,
     themeMode: themeMode ?? this.themeMode,
     teams: teams ?? this.teams,
     role: role == null ? this.role : role(),
@@ -272,6 +280,7 @@ class ViewSettings {
     'refreshMinutes': refreshMinutes,
     'cardHeight': cardHeight,
     'showCounts': showCounts,
+    'groupByLabel': groupByLabel,
     'theme': themeMode.name,
     'teams': {
       for (final MapEntry(:key, :value) in teams.entries) key.name: value,
@@ -301,6 +310,7 @@ class ViewSettings {
       other.refreshMinutes == refreshMinutes &&
       other.cardHeight == cardHeight &&
       other.showCounts == showCounts &&
+      other.groupByLabel == groupByLabel &&
       other.themeMode == themeMode &&
       mapEquals(_teamsKey, other._teamsKey) &&
       other.role == role &&
@@ -325,6 +335,7 @@ class ViewSettings {
     refreshMinutes,
     cardHeight,
     showCounts,
+    groupByLabel,
     themeMode,
     Object.hashAllUnordered(
       _teamsKey.entries.map((e) => '${e.key}=${e.value}'),

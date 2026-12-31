@@ -827,6 +827,7 @@ class _DashboardState extends State<Dashboard> {
             reorderIndex: index,
             cardHeight: widget.settings.value.cardHeight,
             showCounts: widget.settings.value.showCounts,
+            groupByLabel: widget.settings.value.groupByLabel,
             repo: repoResult.withLabels(labelFilter),
             allIssues: repoIssues,
             labelFilter: labelFilter,
@@ -1008,10 +1009,9 @@ class _DashboardState extends State<Dashboard> {
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       child: Row(
                         children: [
-                          Flexible(
-                            // The account gets most of the width; the status
-                            // pill (flex 1) ellipsizes first.
-                            flex: 3,
+                          Expanded(
+                            // The account gets the rest of the width, so the
+                            // buttons hug the right.
                             child: Align(
                               alignment: Alignment.centerLeft,
                               child: AccountChip(
@@ -1045,21 +1045,21 @@ class _DashboardState extends State<Dashboard> {
                               ),
                             ),
                           ),
+                          const SizedBox(width: 6),
+                          // The cards' bars: by assignee or label, right
+                          // next to the role.
+                          _GroupByButton(settings: widget.settings),
+                          const SizedBox(width: 6),
                           // Whose issues the cards count: RD / QA / PM / All
                           // (Setting → Teams). The account keeps the rest of
                           // the width.
-                          const SizedBox(width: 6),
-                          Flexible(
-                            // Right-aligned in its slot, so spare width goes
-                            // before it and the two buttons hug the right.
-                            child: Align(
-                              alignment: Alignment.centerRight,
-                              child: RoleFilterButton(
-                                settings: widget.settings,
-                                roleTeams: _roleTeams,
-                                countFor: (role) =>
-                                    _roleCount(role, hiddenStatuses),
-                              ),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 120),
+                            child: RoleFilterButton(
+                              settings: widget.settings,
+                              roleTeams: _roleTeams,
+                              countFor: (role) =>
+                                  _roleCount(role, hiddenStatuses),
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -1250,6 +1250,43 @@ TextStyle _siriusText(BuildContext context, TextStyle style) {
     letterSpacing: base.letterSpacing,
     textBaseline: base.textBaseline,
   ).merge(style);
+}
+
+/// The toolbar's bar toggle: each card's bars per assignee (👤) or per
+/// label (🏷); a click switches.
+class _GroupByButton extends StatelessWidget {
+  const _GroupByButton({required this.settings});
+
+  final ValueNotifier<ViewSettings> settings;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final byLabel = settings.value.groupByLabel;
+    return Tooltip(
+      message: byLabel
+          ? 'Bars by label · click for bars by assignee'
+          : 'Bars by assignee · click for bars by label',
+      child: InkWell(
+        key: const ValueKey('toolbar-group-by'),
+        customBorder: const StadiumBorder(),
+        onTap: () =>
+            settings.value = settings.value.copyWith(groupByLabel: !byLabel),
+        child: Ink(
+          decoration: ShapeDecoration(
+            shape: StadiumBorder(
+              side: BorderSide(color: scheme.outlineVariant),
+            ),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          child: Icon(
+            byLabel ? Icons.sell_outlined : Icons.person_outline,
+            size: 16,
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _RefreshWarning extends StatelessWidget {

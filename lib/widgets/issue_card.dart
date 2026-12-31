@@ -78,6 +78,7 @@ class IssueCard extends StatelessWidget {
     this.reorderIndex,
     this.cardHeight = ViewSettings.defaultCardHeight,
     this.showCounts = false,
+    this.groupByLabel = false,
     this.onCheckAssignees,
     this.onOpenNewIssues,
     this.qaMembers,
@@ -110,6 +111,11 @@ class IssueCard extends StatelessWidget {
 
   /// Settings → Count: numbers inside each bar segment.
   final bool showCounts;
+
+  /// The toolbar's bar toggle: one bar per feature label (an issue with
+  /// several counts in each; Basic labels left out) instead of one per
+  /// assignee.
+  final bool groupByLabel;
 
   /// Already narrowed by [labelFilter]; [allIssues] is the unfiltered list
   /// the label menu is built from.
@@ -216,19 +222,28 @@ class IssueCard extends StatelessWidget {
     final cardBackground = dark ? const Color(0xff212121) : Colors.white;
     final headerBackground = dark ? Colors.black54 : const Color(0xffdce7f3);
     final footerBackground = dark ? Colors.black54 : const Color(0xffedf2f8);
+    // Each bar: its group, its name under it, and its label (label bars
+    // only).
     final visible =
         (allHidden
-              ? <WatchedIssues>[]
-              : _chartGroups(roleSnapshot, hiddenInRepo))
+              ? <({WatchedIssues group, String name, String? label})>[]
+              : groupByLabel
+              ? _labelGroups(roleSnapshot, hiddenInRepo)
+              : [
+                  for (final group in _chartGroups(roleSnapshot, hiddenInRepo))
+                    (group: group, name: group.watch.name, label: null),
+                ])
           ..sort((a, b) {
-            final byCount = (b.count ?? -1).compareTo(a.count ?? -1);
+            final byCount = (b.group.count ?? -1).compareTo(
+              a.group.count ?? -1,
+            );
             return byCount == 0
-                ? a.watch.name.compareTo(b.watch.name)
+                ? a.name.toLowerCase().compareTo(b.name.toLowerCase())
                 : byCount;
           });
     final maxCount = visible.fold(
       5,
-      (int max, group) => math.max(max, group.count ?? 0),
+      (int max, bar) => math.max(max, bar.group.count ?? 0),
     );
 
     return Material(
@@ -464,15 +479,32 @@ class IssueCard extends StatelessWidget {
                         )
                       : Row(
                           children: [
-                            for (final group in visible)
+                            for (final (:group, :name, :label) in visible)
                               Expanded(
                                 child: _MemberBar(
-                                  key: ValueKey(group.watch),
+                                  key: label == null
+                                      ? ValueKey(group.watch)
+                                      : ValueKey('label-bar-$label'),
                                   group: group,
+                                  name: name,
+                                  shortenName: label == null,
                                   maxCount: maxCount,
                                   statusOrder: counts.keys,
                                   showCounts: showCounts,
                                   onTap: () {
+                                    // A label: its issues on GitHub, with
+                                    // the statuses and role it counts.
+                                    if (label != null) {
+                                      openRoleGitHub(
+                                        withLabelQuery(
+                                          IssueWatch(
+                                            repository,
+                                          ).urlWithoutStatuses(hiddenInRepo),
+                                          {label},
+                                        ),
+                                      );
+                                      return;
+                                    }
                                     final watch = group.watch;
                                     if (watch.assignee?.isNotEmpty == true) {
                                       openGitHub(
@@ -562,6 +594,35 @@ class IssueCard extends StatelessWidget {
     );
   }
 
+  /// One bar per feature label on [issues] (already narrowed to the
+  /// toolbar's role) after the [hidden] statuses; an issue with several
+  /// counts in each. Basic labels (bug, S1, ios…) and No labels get none.
+  List<({WatchedIssues group, String name, String? label})> _labelGroups(
+    IssueSnapshot? issues,
+    Set<String> hidden,
+  ) {
+    final byLabel = <String, List<GitHubIssue>>{};
+    for (final issue
+        in issues?.withoutStatuses(hidden).issues ?? const <GitHubIssue>[]) {
+      for (final label in issue.labels) {
+        if (isBasicTag(label)) continue;
+        (byLabel[label] ??= []).add(issue);
+      }
+    }
+    return [
+      for (final MapEntry(key: label, value: list) in byLabel.entries)
+        (
+          group: WatchedIssues(
+            repo.watch,
+            snapshot: IssueSnapshot(list),
+            failure: repo.failure,
+          ),
+          name: label,
+          label: label,
+        ),
+    ];
+  }
+
   List<WatchedIssues> _chartGroups(IssueSnapshot? issues, Set<String> hidden) {
     final snapshot = issues?.withoutStatuses(hidden);
     if (watches.every((watch) => watch.hasFilters)) {
@@ -602,6 +663,8 @@ class _MemberBar extends StatefulWidget {
   const _MemberBar({
     super.key,
     required this.group,
+    required this.name,
+    this.shortenName = true,
     required this.maxCount,
     required this.statusOrder,
     required this.onTap,
@@ -609,6 +672,12 @@ class _MemberBar extends StatefulWidget {
   });
 
   final WatchedIssues group;
+
+  /// Under the bar: an assignee's short login or a label.
+  final String name;
+
+  /// A login may drop its surname when it doesn't fit; a label shrinks.
+  final bool shortenName;
   final int maxCount;
   final Iterable<String> statusOrder;
   final VoidCallback onTap;
@@ -631,7 +700,8 @@ class _MemberBarState extends State<_MemberBar> {
     TextStyle style,
     String countLabel,
   ) {
-    final name = widget.group.watch.name;
+    final name = widget.name;
+    if (!widget.shortenName) return name;
     final givenName = _nameWithSurname.firstMatch(name)?.group(1);
     if (givenName == null) return name;
 
@@ -777,6 +847,38 @@ class _MemberBarState extends State<_MemberBar> {
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final countLabel = count?.toString() ?? '—';
+                  // A label wraps onto a second line instead of
+                  // shrinking; the same two-line height under every bar
+                  // keeps them aligned.
+                  if (!widget.shortenName) {
+                    return SizedBox(
+                      height: 27,
+                      child: Center(
+                        child: Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(text: '${widget.name} $countLabel'),
+                              if (group.error != null)
+                                const WidgetSpan(
+                                  alignment: PlaceholderAlignment.middle,
+                                  child: Padding(
+                                    padding: EdgeInsets.only(left: 2),
+                                    child: Icon(
+                                      Icons.warning_amber_rounded,
+                                      size: 12,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: labelStyle.copyWith(height: 1.15),
+                        ),
+                      ),
+                    );
+                  }
                   // Fixed height keeps every bar's baseline aligned.
                   return SizedBox(
                     height: 16,
