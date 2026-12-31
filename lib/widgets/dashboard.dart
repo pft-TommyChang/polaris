@@ -204,10 +204,23 @@ class _DashboardState extends State<Dashboard> {
     },
   );
 
-  /// A menu bar menu pick: a work counter's id, or `project:[index]` for a
-  /// card (opens what its total counts on GitHub).
+  /// A menu bar menu pick: a work counter's id, `project:[index]` for a
+  /// card (opens what its total counts on GitHub), or `projectNew:[index]`
+  /// for its red New count (its unassigned issues, like the card's badge).
   void _openWorkNamed(String name) {
     if (WorkKind.values.asNameMap()[name] case final kind?) _openWork(kind);
+    if (name.startsWith('projectNew:') && mounted) {
+      final index = int.tryParse(name.substring('projectNew:'.length));
+      if (index == null || index >= widget.monitor.watches.length) return;
+      final watch = widget.monitor.watches[index];
+      _markUnassignedSeen(watch.repoKey);
+      openGitHubLink(
+        context,
+        widget.github,
+        withLabelQuery(IssueWatch(watch.repository, '').url, watch.labels),
+      );
+      return;
+    }
     if (name.startsWith('project:') && mounted) {
       final index = int.tryParse(name.substring('project:'.length));
       if (index == null || index >= widget.monitor.watches.length) return;

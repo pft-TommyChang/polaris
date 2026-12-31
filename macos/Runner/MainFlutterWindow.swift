@@ -617,9 +617,14 @@ final class MenuBarController: NSObject {
           keyEquivalent: "")
         item.target = self
         item.representedObject = "project:\(index)"
-        item.view = ProjectMenuRow(
+        let row = ProjectMenuRow(
           name: item.title, detail: Self.projectDetail(project), count: countText(project),
           fresh: project["unassigned"] as? Int ?? 0)
+        // The red New count opens the card's unassigned issues.
+        row.onNew = { [weak self] in
+          self?.channel.invokeMethod("menuBarOpen", arguments: "projectNew:\(index)")
+        }
+        item.view = row
         menu.addItem(item)
       }
     }
@@ -671,6 +676,14 @@ final class ProjectMenuRow: NSView {
   private let detail: String
   private let count: String
   private let fresh: Int
+
+  /// Clicking the red New count: opens the card's unassigned issues
+  /// instead of its total.
+  var onNew: (() -> Void)?
+  /// Where the red New count was last drawn, and whether the pointer is
+  /// on it (drawn brighter).
+  private var newRect: NSRect?
+  private var onNewBadge = false
 
   /// Where the menu's titles start (after the state and image columns),
   /// and where its badges end.
@@ -741,10 +754,17 @@ final class ProjectMenuRow: NSView {
       fill: highlighted ? .white.withAlphaComponent(0.25) : .labelColor.withAlphaComponent(0.12),
       color: highlighted ? .white : .labelColor.withAlphaComponent(0.85))
     if fresh > 0 {
+      // Same capsule as the total, on a muted red; brighter under the
+      // pointer, since it opens something else.
+      let size = Self.badgeSize("\(fresh)")
       right = drawBadge(
         "\(fresh)", right: right - 4,
-        fill: NSColor(srgbRed: 0xe5 / 255, green: 0x38 / 255, blue: 0x3b / 255, alpha: 1),
-        color: .white)
+        fill: NSColor.systemRed.withAlphaComponent(onNewBadge ? 0.9 : highlighted ? 0.75 : 0.55),
+        color: .white.withAlphaComponent(onNewBadge ? 1 : 0.9))
+      newRect = NSRect(
+        x: right, y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
+    } else {
+      newRect = nil
     }
     let textWidth = right - 8 - Self.titleX
     let nameHeight = (name as NSString).size(withAttributes: [.font: Self.nameFont]).height
@@ -768,16 +788,38 @@ final class ProjectMenuRow: NSView {
     trackingAreas.forEach(removeTrackingArea)
     addTrackingArea(
       NSTrackingArea(
-        rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+        rect: .zero,
+        options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
         owner: self))
   }
 
-  override func mouseEntered(with event: NSEvent) { needsDisplay = true }
-  override func mouseExited(with event: NSEvent) { needsDisplay = true }
+  /// The red New count, with a little room around it.
+  private func isOnNew(_ event: NSEvent) -> Bool {
+    guard let newRect else { return false }
+    return newRect.insetBy(dx: -3, dy: -4).contains(convert(event.locationInWindow, from: nil))
+  }
+
+  override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+
+  override func mouseMoved(with event: NSEvent) {
+    let on = isOnNew(event)
+    if on != onNewBadge { onNewBadge = on }
+    needsDisplay = true
+  }
+
+  override func mouseExited(with event: NSEvent) {
+    onNewBadge = false
+    needsDisplay = true
+  }
 
   override func mouseUp(with event: NSEvent) {
-    guard let item = enclosingMenuItem, let action = item.action else { return }
+    guard let item = enclosingMenuItem else { return }
+    let onNew = isOnNew(event) ? self.onNew : nil
     item.menu?.cancelTracking()
-    NSApp.sendAction(action, to: item.target, from: item)
+    if let onNew {
+      onNew()
+    } else if let action = item.action {
+      NSApp.sendAction(action, to: item.target, from: item)
+    }
   }
 }
