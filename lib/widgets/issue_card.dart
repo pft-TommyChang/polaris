@@ -18,6 +18,47 @@ const _footerHeight = 30.0;
 /// Strip under the header showing the watch's tags.
 const _tagRowHeight = 26.0;
 
+/// A card's header total: [repo]'s issues (already narrowed by
+/// [labelFilter]) after the Status setting and the toolbar's role
+/// ([assignees], lowercase logins; null = everyone), null while loading,
+/// and the GitHub search listing the same issues. The menu bar's Projects
+/// show it too.
+({int? count, Uri url}) cardTotal(
+  WatchedIssues repo, {
+  required Set<String> hiddenStatuses,
+  Set<String>? labelFilter,
+  Set<String>? assignees,
+}) {
+  final issues = [
+    for (final issue in repo.snapshot?.issues ?? const <GitHubIssue>[])
+      if (assignees == null ||
+          issue.assignees.any(
+            (login) => assignees.contains(login.toLowerCase()),
+          ))
+        issue,
+  ];
+  final hidden = hiddenStatuses.intersection({
+    for (final issue in issues) issue.status ?? '',
+  });
+  // GitHub can't search by team: the role's people on these issues.
+  final people = assignees == null
+      ? null
+      : {
+          for (final issue in issues)
+            for (final login in issue.assignees)
+              if (assignees.contains(login.toLowerCase())) login,
+        };
+  return (
+    count: repo.snapshot == null
+        ? null
+        : issues.where((issue) => !hidden.contains(issue.status ?? '')).length,
+    url: withLabelQuery(
+      withAssigneesQuery(repo.watch.urlWithoutStatuses(hidden), people),
+      labelFilter,
+    ),
+  );
+}
+
 class IssueCard extends StatelessWidget {
   const IssueCard({
     super.key,
@@ -163,6 +204,12 @@ class IssueCard extends StatelessWidget {
       );
     }
 
+    final total = cardTotal(
+      repo,
+      hiddenStatuses: hiddenStatuses,
+      labelFilter: labelFilter,
+      assignees: assignees,
+    );
     final dark = theme.brightness == Brightness.dark;
     final chartHeight =
         cardHeight - _bannerHeight - _footerHeight - _tagRowHeight;
@@ -273,9 +320,7 @@ class IssueCard extends StatelessWidget {
                     KeyedSubtree(
                       key: const ValueKey('card-count'),
                       child: InkWell(
-                        onTap: () => openRoleGitHub(
-                          repo.watch.urlWithoutStatuses(hiddenInRepo),
-                        ),
+                        onTap: () => onOpenGitHub(total.url),
                         child: Padding(
                           padding: EdgeInsets.fromLTRB(
                             newCount > 0 ? 4 : 8,
@@ -290,9 +335,7 @@ class IssueCard extends StatelessWidget {
                                 key: const ValueKey('card-total'),
                                 // After the top bar's status filter, like the
                                 // chart (and the GitHub link it opens).
-                                repo.snapshot == null
-                                    ? '—'
-                                    : '${visibleIssues.length}',
+                                '${total.count ?? '—'}',
                                 style: const TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w700,

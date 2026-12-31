@@ -95,6 +95,17 @@ Future<bool> copyImageToClipboard(Uint8List png) async {
   }
 }
 
+/// One dashboard card in the menu bar item's menu (Projects): its repo
+/// name, its tags (none = every issue), its header total (null while
+/// loading) and its red New count (unassigned issues). Picking it sends
+/// `menuBarOpen` with `project:[index]`.
+typedef MenuBarProject = ({
+  String name,
+  List<String> tags,
+  int? count,
+  int unassigned,
+});
+
 /// One work counter for Polaris' macOS menu bar item and its menu.
 typedef MenuBarEntry = ({
   String id,
@@ -114,16 +125,30 @@ typedef MenuBarEntry = ({
 /// [MenuBarEntry.inBar] ones as icon + count, all of them in its menu.
 /// None in the bar removes the item, unless [star]: then the bar shows
 /// Polaris' star (compact mode, every counter at 0). [spacing]: points
-/// between two counters in the bar.
+/// between two counters in the bar. [projects]: the cards, listed in the
+/// menu under the counters. [account]: the signed-in login, the counters'
+/// header in the menu.
 Future<void> updateMenuBar(
   List<MenuBarEntry> entries, {
   double spacing = 6,
   bool star = false,
+  List<MenuBarProject> projects = const [],
+  String? account,
 }) async {
   try {
     await _channel.invokeMethod('setMenuBar', {
       'spacing': spacing,
       'star': star,
+      'account': account,
+      'projects': [
+        for (final project in projects)
+          {
+            'name': project.name,
+            'tags': project.tags,
+            'count': project.count,
+            'unassigned': project.unassigned,
+          },
+      ],
       'entries': [
         for (final entry in entries)
           {

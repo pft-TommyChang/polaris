@@ -130,7 +130,9 @@ class MainFlutterWindow: NSWindow {
         menuBar.update(
           arguments?["entries"] as? [[String: Any]] ?? [],
           spacing: arguments?["spacing"] as? Double ?? 6,
-          star: arguments?["star"] as? Bool ?? false)
+          star: arguments?["star"] as? Bool ?? false,
+          projects: arguments?["projects"] as? [[String: Any]] ?? [],
+          account: arguments?["account"] as? String)
         result(nil)
       // Settings → Theme also restyles the native title bar, like Sirius.
       // "system" clears the override so the window follows macOS again.
@@ -279,6 +281,10 @@ final class MenuBarController: NSObject {
   private weak var window: NSWindow?
   private var statusItem: NSStatusItem?
   private var entries: [[String: Any]] = []
+  /// The signed-in GitHub login: the counters' section header.
+  private var account: String?
+  /// The dashboard's cards: name, tags, count (or null), unassigned.
+  private var projects: [[String: Any]] = []
 
   /// Menu bar icon size (points), about the height of other apps' icons.
   private static let barIconSize: CGFloat = 15
@@ -303,8 +309,14 @@ final class MenuBarController: NSObject {
   /// between two counters in the bar (Setting → Menu Bar).
   /// [star]: nothing in the bar but Polaris' star (compact mode, every
   /// counter at 0).
-  func update(_ entries: [[String: Any]], spacing: Double, star: Bool = false) {
+  /// [projects]: the dashboard's cards, listed under the counters.
+  func update(
+    _ entries: [[String: Any]], spacing: Double, star: Bool = false,
+    projects: [[String: Any]] = [], account: String? = nil
+  ) {
     self.entries = entries
+    self.account = account
+    self.projects = projects
     let inBar = entries.filter { $0["inBar"] as? Bool == true }
     guard !inBar.isEmpty || star else {
       if let item = statusItem { NSStatusBar.system.removeStatusItem(item) }
@@ -529,8 +541,51 @@ final class MenuBarController: NSObject {
       alpha: CGFloat((argb >> 24) & 0xff) / 255)
   }
 
-  /// Open Polaris, every counter (title left, count right), Always on Top
-  /// and Check for Updates…, Quit Polaris; a separator between each part.
+  /// A small gray group title (macOS 14+), or a disabled item before.
+  private static func sectionHeader(_ title: String) -> NSMenuItem {
+    if #available(macOS 14.0, *) { return .sectionHeader(title: title) }
+    let header = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+    header.isEnabled = false
+    return header
+  }
+
+  /// A project row's second line: its tags, or All tags.
+  private static func projectDetail(_ project: [String: Any]) -> String {
+    let tags = project["tags"] as? [String] ?? []
+    return tags.isEmpty ? "All tags" : tags.joined(separator: ", ")
+  }
+
+  /// A menu row: [title] left, [count] right.
+  private func countedItem(title: String, count: String, action: Selector) -> NSMenuItem {
+    let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+    item.target = self
+    if #available(macOS 14.0, *) {
+      // A menu badge sits at the menu's right edge, in line with the
+      // shortcuts below. A string one: count badges hide 0.
+      item.badge = NSMenuItemBadge(string: count)
+    } else {
+      // Before badges: the count at a tab stop, roughly right-aligned.
+      let paragraph = NSMutableParagraphStyle()
+      paragraph.tabStops = [NSTextTab(textAlignment: .right, location: 200)]
+      let font = NSFont.menuFont(ofSize: 0)
+      let text = NSMutableAttributedString(
+        string: "\(title)\t", attributes: [.font: font, .paragraphStyle: paragraph])
+      text.append(
+        NSAttributedString(
+          string: count,
+          attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: font.pointSize, weight: .regular),
+            .foregroundColor: NSColor.secondaryLabelColor,
+            .paragraphStyle: paragraph,
+          ]))
+      item.attributedTitle = text
+    }
+    return item
+  }
+
+  /// Open Polaris, every counter (title left, count right), the cards
+  /// (Projects: name, tags, total), Always on Top and Check for Updates…,
+  /// Quit Polaris; a separator between each part.
   private func makeMenu() -> NSMenu {
     let menu = NSMenu()
     let show = NSMenuItem(
@@ -538,34 +593,35 @@ final class MenuBarController: NSObject {
     show.target = self
     menu.addItem(show)
     menu.addItem(.separator())
+    // Whose counters these are, like the Projects header below.
+    if let account, !entries.isEmpty {
+      menu.addItem(Self.sectionHeader(account))
+    }
     for entry in entries {
-      let title = entry["title"] as? String ?? ""
-      let item = NSMenuItem(title: title, action: #selector(open(_:)), keyEquivalent: "")
-      item.target = self
+      let item = countedItem(
+        title: entry["title"] as? String ?? "", count: countText(entry),
+        action: #selector(open(_:)))
       item.representedObject = entry["id"]
       item.image = icon(entry, size: 13)
-      if #available(macOS 14.0, *) {
-        // A menu badge sits at the menu's right edge, in line with the
-        // shortcuts below. A string one: count badges hide 0.
-        item.badge = NSMenuItemBadge(string: countText(entry))
-      } else {
-        // Before badges: the count at a tab stop, roughly right-aligned.
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.tabStops = [NSTextTab(textAlignment: .right, location: 200)]
-        let font = NSFont.menuFont(ofSize: 0)
-        let text = NSMutableAttributedString(
-          string: "\(title)\t", attributes: [.font: font, .paragraphStyle: paragraph])
-        text.append(
-          NSAttributedString(
-            string: countText(entry),
-            attributes: [
-              .font: NSFont.monospacedDigitSystemFont(ofSize: font.pointSize, weight: .regular),
-              .foregroundColor: NSColor.secondaryLabelColor,
-              .paragraphStyle: paragraph,
-            ]))
-        item.attributedTitle = text
-      }
       menu.addItem(item)
+    }
+    if !projects.isEmpty {
+      menu.addItem(.separator())
+      menu.addItem(Self.sectionHeader("Projects"))
+      // Drawn rows (ProjectMenuRow): a menu item has one badge and it
+      // can't be red, but the card's red New count goes next to its total.
+      // Picking one opens what its card's total counts, on GitHub.
+      for (index, project) in projects.enumerated() {
+        let item = NSMenuItem(
+          title: project["name"] as? String ?? "", action: #selector(open(_:)),
+          keyEquivalent: "")
+        item.target = self
+        item.representedObject = "project:\(index)"
+        item.view = ProjectMenuRow(
+          name: item.title, detail: Self.projectDetail(project), count: countText(project),
+          fresh: project["unassigned"] as? Int ?? 0)
+        menu.addItem(item)
+      }
     }
     menu.addItem(.separator())
     let onTop = NSMenuItem(
@@ -603,5 +659,125 @@ final class MenuBarController: NSObject {
 
   @objc private func showWindow() {
     (window as? MainFlutterWindow)?.reveal()
+  }
+}
+
+/// A Projects row in the menu bar item's menu: the card's repo name and,
+/// under it, smaller, its tags; at the right its red New count (if any)
+/// and its total, as capsules like the menu's own badges. Draws its own
+/// highlight and sends its item's action when clicked.
+final class ProjectMenuRow: NSView {
+  private let name: String
+  private let detail: String
+  private let count: String
+  private let fresh: Int
+
+  /// Where the menu's titles start (after the state and image columns),
+  /// and where its badges end.
+  private static let titleX: CGFloat = 16
+  private static let badgeRight: CGFloat = 14
+  private static let height: CGFloat = 34
+
+  private static let nameFont = NSFont.menuFont(ofSize: 0)
+  private static let detailFont = NSFont.menuFont(ofSize: NSFont.menuFont(ofSize: 0).pointSize - 3)
+  private static let badgeFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
+
+  init(name: String, detail: String, count: String, fresh: Int) {
+    self.name = name
+    self.detail = detail
+    self.count = count
+    self.fresh = fresh
+    super.init(frame: .zero)
+    let text = max(
+      (name as NSString).size(withAttributes: [.font: Self.nameFont]).width,
+      (detail as NSString).size(withAttributes: [.font: Self.detailFont]).width)
+    var badges = Self.badgeSize(count).width
+    if fresh > 0 { badges += Self.badgeSize("\(fresh)").width + 4 }
+    frame = NSRect(
+      x: 0, y: 0, width: ceil(Self.titleX + text + 24 + badges + Self.badgeRight),
+      height: Self.height)
+    autoresizingMask = [.width]
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+  override var isFlipped: Bool { true }
+
+  private static func badgeSize(_ text: String) -> NSSize {
+    let width = (text as NSString).size(withAttributes: [.font: badgeFont]).width
+    return NSSize(width: max(22, ceil(width) + 12), height: 17)
+  }
+
+  /// One capsule, right edge at [right], centered on the row.
+  private func drawBadge(_ text: String, right: CGFloat, fill: NSColor, color: NSColor) -> CGFloat {
+    let size = Self.badgeSize(text)
+    let rect = NSRect(
+      x: right - size.width, y: (bounds.height - size.height) / 2, width: size.width,
+      height: size.height)
+    fill.setFill()
+    NSBezierPath(roundedRect: rect, xRadius: size.height / 2, yRadius: size.height / 2).fill()
+    let attributes: [NSAttributedString.Key: Any] = [.font: Self.badgeFont, .foregroundColor: color]
+    let textSize = (text as NSString).size(withAttributes: attributes)
+    (text as NSString).draw(
+      at: NSPoint(x: rect.midX - textSize.width / 2, y: rect.midY - textSize.height / 2),
+      withAttributes: attributes)
+    return rect.minX
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    let highlighted = enclosingMenuItem?.isHighlighted == true
+    if highlighted {
+      NSColor.selectedContentBackgroundColor.setFill()
+      NSBezierPath(
+        roundedRect: bounds.insetBy(dx: 5, dy: 0), xRadius: 4, yRadius: 4
+      ).fill()
+    }
+    let nameColor: NSColor = highlighted ? .white : .labelColor
+    let detailColor: NSColor = highlighted ? .white.withAlphaComponent(0.8) : .secondaryLabelColor
+    // The total, then the red New count to its left.
+    var right = bounds.maxX - Self.badgeRight
+    right = drawBadge(
+      count, right: right,
+      fill: highlighted ? .white.withAlphaComponent(0.25) : .labelColor.withAlphaComponent(0.12),
+      color: highlighted ? .white : .labelColor.withAlphaComponent(0.85))
+    if fresh > 0 {
+      right = drawBadge(
+        "\(fresh)", right: right - 4,
+        fill: NSColor(srgbRed: 0xe5 / 255, green: 0x38 / 255, blue: 0x3b / 255, alpha: 1),
+        color: .white)
+    }
+    let textWidth = right - 8 - Self.titleX
+    let nameHeight = (name as NSString).size(withAttributes: [.font: Self.nameFont]).height
+    let detailHeight = (detail as NSString).size(withAttributes: [.font: Self.detailFont]).height
+    let top = (bounds.height - nameHeight - detailHeight) / 2
+    let clip = NSMutableParagraphStyle()
+    clip.lineBreakMode = .byTruncatingTail
+    (name as NSString).draw(
+      in: NSRect(x: Self.titleX, y: top, width: textWidth, height: nameHeight),
+      withAttributes: [.font: Self.nameFont, .foregroundColor: nameColor, .paragraphStyle: clip])
+    (detail as NSString).draw(
+      in: NSRect(x: Self.titleX, y: top + nameHeight, width: textWidth, height: detailHeight),
+      withAttributes: [
+        .font: Self.detailFont, .foregroundColor: detailColor, .paragraphStyle: clip,
+      ])
+  }
+
+  // Redraw as the pointer comes and goes (the highlight).
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    trackingAreas.forEach(removeTrackingArea)
+    addTrackingArea(
+      NSTrackingArea(
+        rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+        owner: self))
+  }
+
+  override func mouseEntered(with event: NSEvent) { needsDisplay = true }
+  override func mouseExited(with event: NSEvent) { needsDisplay = true }
+
+  override func mouseUp(with event: NSEvent) {
+    guard let item = enclosingMenuItem, let action = item.action else { return }
+    item.menu?.cancelTracking()
+    NSApp.sendAction(action, to: item.target, from: item)
   }
 }

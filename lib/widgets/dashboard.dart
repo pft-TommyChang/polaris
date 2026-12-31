@@ -106,6 +106,10 @@ class _DashboardState extends State<Dashboard> {
     _loadWork();
     _work.addListener(_syncMenuBar);
     widget.settings.addListener(_syncMenuBar);
+    // The menu's Projects follow the cards' totals.
+    widget.monitor.addListener(_syncMenuBar);
+    _statusFilter.addListener(_syncMenuBar);
+    _roleTeams.addListener(_syncMenuBar);
     _work.addListener(_syncDockBadge);
     widget.settings.addListener(_syncDockBadge);
     widget.monitor.addListener(_followUnassigned);
@@ -136,6 +140,7 @@ class _DashboardState extends State<Dashboard> {
     widget.monitor.removeListener(_watchSignIn);
     widget.monitor.removeListener(_followRefresh);
     widget.settings.removeListener(_syncMenuBar);
+    widget.monitor.removeListener(_syncMenuBar);
     widget.settings.removeListener(_syncDockBadge);
     widget.monitor.removeListener(_followUnassigned);
     _seenUnassigned.dispose();
@@ -199,8 +204,29 @@ class _DashboardState extends State<Dashboard> {
     },
   );
 
+  /// A menu bar menu pick: a work counter's id, or `project:[index]` for a
+  /// card (opens what its total counts on GitHub).
   void _openWorkNamed(String name) {
     if (WorkKind.values.asNameMap()[name] case final kind?) _openWork(kind);
+    if (name.startsWith('project:') && mounted) {
+      final index = int.tryParse(name.substring('project:'.length));
+      if (index == null || index >= widget.monitor.watches.length) return;
+      openGitHubLink(context, widget.github, _cardTotal(index).url);
+    }
+  }
+
+  /// Card [index]'s header total, as its card shows it (cardTotal).
+  ({int? count, Uri url}) _cardTotal(int index) {
+    final watch = widget.monitor.watches[index];
+    return cardTotal(
+      widget.monitor.resultFor(watch).withLabels(watch.labels),
+      hiddenStatuses: _statusFilter.hiddenAmong(widget.monitor.statuses),
+      labelFilter: watch.labels,
+      assignees: switch (widget.settings.value.role) {
+        null => null,
+        final role => _roleTeams.members(role),
+      },
+    );
   }
 
   /// Always on Top from a card's right-click menu or the menu bar item's.
@@ -335,10 +361,36 @@ class _DashboardState extends State<Dashboard> {
             darkColor: WorkCounters.colorOf(kind, Brightness.dark).toARGB32(),
           ),
     ];
-    final shown = '$entries ${settings.menuBarSpacing} $star';
+    final projects = <MenuBarProject>[
+      for (final (index, watch) in widget.monitor.watches.indexed)
+        (
+          name: watch.repoName,
+          tags: [...?watch.labels],
+          count: _cardTotal(index).count,
+          // The card's red New badge: unassigned, whatever the filters.
+          unassigned:
+              widget.monitor
+                  .resultFor(watch)
+                  .withLabels(watch.labels)
+                  .snapshot
+                  ?.issues
+                  .where((issue) => issue.assignees.isEmpty)
+                  .length ??
+              0,
+        ),
+    ];
+    final account = _work.login;
+    final shown =
+        '$account $entries $projects ${settings.menuBarSpacing} $star';
     if (shown == _menuBarShown) return;
     _menuBarShown = shown;
-    updateMenuBar(entries, spacing: settings.menuBarSpacing, star: star);
+    updateMenuBar(
+      entries,
+      spacing: settings.menuBarSpacing,
+      star: star,
+      projects: projects,
+      account: account,
+    );
   }
 
   /// Watched repos' unassigned issues already seen (Setting → Badge → New
