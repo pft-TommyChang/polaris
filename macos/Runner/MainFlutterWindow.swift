@@ -580,10 +580,10 @@ final class MenuBarController: NSObject {
     return header
   }
 
-  /// A project row's second line: its tags, or All tags.
+  /// A project row's second line: its labels, or All labels.
   private static func projectDetail(_ project: [String: Any]) -> String {
     let tags = project["tags"] as? [String] ?? []
-    return tags.isEmpty ? "All tags" : tags.joined(separator: ", ")
+    return tags.isEmpty ? "All labels" : tags.joined(separator: ", ")
   }
 
   /// A menu row: [title] left, [count] right.

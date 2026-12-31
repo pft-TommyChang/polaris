@@ -1416,7 +1416,7 @@ void main() {
 
     expect(store.watches, [const IssueWatch.tagged('example/first')]);
     expect(find.text('first'), findsOneWidget);
-    expect(find.text('All tags'), findsOneWidget);
+    expect(find.text('All labels'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
 
@@ -1455,8 +1455,8 @@ void main() {
     expect(find.text('Status (optional)'), findsNothing);
     await tap(find.text('Repo'));
     await tap(find.text('example/first'));
-    expect(find.text('All tags'), findsOneWidget);
-    await tap(find.text('Tags'));
+    expect(find.text('All labels'), findsOneWidget);
+    await tap(find.text('Labels'));
     await tap(find.byKey(const ValueKey('label-all')));
     await tap(find.byKey(const ValueKey('label-toggle-bug')));
     await tap(find.byKey(const ValueKey('label-apply')));
@@ -1477,11 +1477,11 @@ void main() {
     );
     expect(saveButton.onPressed, isNotNull);
     // A new repo starts over with All tags.
-    expect(find.text('All tags'), findsOneWidget);
+    expect(find.text('All labels'), findsOneWidget);
     await tap(find.text('Save'));
 
     expect(store.watches, [const IssueWatch.tagged('example/second')]);
-    expect(find.text('All tags'), findsOneWidget);
+    expect(find.text('All labels'), findsOneWidget);
 
     await tap(find.byTooltip('Delete watch'));
     expect(store.watches, isEmpty);
@@ -1776,12 +1776,12 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
-    expect(find.text('Removed first · All tags'), findsOneWidget);
+    expect(find.text('Removed first · All labels'), findsOneWidget);
     expect(find.byType(SnackBar), findsNothing);
     expect(find.text('Undo'), findsNothing);
 
     await tester.pump(const Duration(seconds: 2));
-    expect(find.text('Removed first · All tags'), findsNothing);
+    expect(find.text('Removed first · All labels'), findsNothing);
   });
 
   testWidgets("a tagged card's member bar opens GitHub with its tags", (
@@ -1842,7 +1842,7 @@ void main() {
     const savedCard = 'example/first#bug,iOS~0';
 
     // The rows show the saved tags; no reset x any more.
-    expect(inCard(allCard, find.text('All tags')), findsOneWidget);
+    expect(inCard(allCard, find.text('All labels')), findsOneWidget);
     expect(inCard(savedCard, find.text('bug')), findsOneWidget);
     expect(find.byKey(const ValueKey('tag-reset')), findsNothing);
 
@@ -1853,7 +1853,7 @@ void main() {
     ]) {
       await tester.tap(inCard(card, find.byKey(ValueKey(pill))));
       await tester.pumpAndSettle();
-      expect(find.text('Tags'), findsOneWidget);
+      expect(find.text('Labels'), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
     }
@@ -2649,8 +2649,8 @@ void main() {
         findsOneWidget,
       );
     }
-    expect(find.byTooltip('Select all tags'), findsOneWidget);
-    expect(find.byTooltip('Unselect all tags'), findsOneWidget);
+    expect(find.byTooltip('Select all labels'), findsOneWidget);
+    expect(find.byTooltip('Unselect all labels'), findsOneWidget);
     expect(shown(), titles);
 
     // Unselect bug: issues that only have bug drop out.
@@ -2667,7 +2667,7 @@ void main() {
     // Collapsed while filtering: a one-line summary with Reset.
     await tap('issue-filters-toggle');
     expect(find.byKey(const ValueKey('issue-tags')), findsNothing);
-    expect(find.text('Tags: iOS'), findsOneWidget);
+    expect(find.text('Labels: iOS'), findsOneWidget);
     await tap('issue-filters-toggle');
     await tester.tap(find.text('Search on GitHub'));
     await tester.pumpAndSettle();

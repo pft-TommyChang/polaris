@@ -350,7 +350,7 @@ class _IssueListPageState extends State<IssueListPage> {
                                         ),
                                       if (_tags case final tags?)
                                         (
-                                          'Tags',
+                                          'Labels',
                                           [
                                             for (final option in tagOptions)
                                               if (tags.contains(option.value))
@@ -397,7 +397,7 @@ class _IssueListPageState extends State<IssueListPage> {
                                         FilterBar(
                                           palette: palette,
                                           icon: Icons.sell_outlined,
-                                          title: 'Tags',
+                                          title: 'Labels',
                                           keyName: 'tag',
                                           options: tagOptions,
                                           selected: _tags,
@@ -714,7 +714,7 @@ class _FilterToggle extends StatelessWidget {
 }
 
 /// One line under the header while the filters are collapsed but on:
-/// "Tags: bug, iOS · People: Alice" and Reset. Nothing when no filter is on.
+/// "Labels: bug, iOS · People: Alice" and Reset. Nothing when no filter is on.
 class _FilterSummary extends StatelessWidget {
   const _FilterSummary({
     required this.palette,

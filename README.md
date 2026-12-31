@@ -8,7 +8,7 @@
 
 Polaris 是 macOS 上的 GitHub Issue 監控器，在一個小視窗裡看各個 Repo 目前有哪些 open issues、分給了誰、嚴重程度如何。
 
-- 一個 Repo（或一組 Tag）一張卡片，可同時監控多個 Repo
+- 一個 Repo（或一組 Label）一張卡片，可同時監控多個 Repo
 - 長條圖顯示每個人手上的 Issue 數，顏色代表嚴重度（S1 紅、S2 藍、S3 綠）
 - 自動定時更新，網路斷線時保留上次的資料
 - 點一下就能看 Issue 清單，或直接開到 GitHub 上對應的頁面
@@ -42,8 +42,8 @@ Polaris 透過本機的 `gh` 查詢 GitHub，也不另外保存你的帳號密�
 | 卡片標題 | Repo 名稱 | 在 App 內打開該 Repo 的 Issue 清單 |
 | 右上角數字 | 目前顯示的 Issue 總數 | 在 GitHub 打開同樣的查詢 |
 | 總數左邊的紅色徽章 | 尚未指派的新 Issue 數量（不受 Status 設定影響），沒有時不顯示 | 在 GitHub 查看這些 Issue |
-| 🏷 Tag 列 | 這張卡片只看哪些 Tag，`All tags` 代表全部 | 打開 Tag 清單，勾選要看的 Tag |
-| Tag 列右側 ⚠ | 狀態和負責人 team 對不上的 Issue 數量，沒有時不顯示 | 打開 Assignee check 頁面（見下方） |
+| 🏷 Label 列 | 這張卡片只看哪些 Label，`All labels` 代表全部 | 打開 Label 清單，勾選要看的 Label |
+| Label 列右側 ⚠ | 狀態和負責人 team 對不上的 Issue 數量，沒有時不顯示 | 打開 Assignee check 頁面（見下方） |
 | 長條圖 | 每個人負責的 Issue 數，依嚴重度分色 | 查看該成員的 Issue 清單 |
 | 底部標籤 | `S1`/`S2`/`S3`、各狀態的數量 | 查看對應的 Issue |
 | 右下 ⌃ | 收合 / 展開卡片 | |
@@ -52,7 +52,7 @@ Polaris 透過本機的 `gh` 查詢 GitHub，也不另外保存你的帳號密�
 
 ### 3. 一個 Repo 拆成多張卡片
 
-打開卡片的 Tag 清單後，每個 Tag 右邊都有 **+Card**，按下去會在下方新增一張只看該 Tag 的卡片（例如把 iOS、Android 分開看）。已經有卡片的 Tag 會顯示 **✓Card**，再按一次就移除那張卡片。
+打開卡片的 Label 清單後，每個 Label 右邊都有 **+Card**，按下去會在下方新增一張只看該 Label 的卡片（例如把 iOS、Android 分開看）。已經有卡片的 Label 會顯示 **✓Card**，再按一次就移除那張卡片。
 
 在卡片上按右鍵還有：
 
@@ -64,11 +64,11 @@ Polaris 透過本機的 `gh` 查詢 GitHub，也不另外保存你的帳號密�
 
 ### 4. Issue 清單
 
-從卡片標題或成員長條進入 Issue 清單時，會帶入卡片當下顯示的狀態，所以清單一開始的數量和你點的數字一樣。之後可以用上方的 **Filter** 依狀態（Status）、Tag 或負責人（People）自由組合篩選，只影響這次瀏覽，不會改到設定。點 Issue 會在瀏覽器開啟該 Issue；**Search on GitHub** 會在 GitHub 打開同樣條件的搜尋。
+從卡片標題或成員長條進入 Issue 清單時，會帶入卡片當下顯示的狀態，所以清單一開始的數量和你點的數字一樣。之後可以用上方的 **Filter** 依狀態（Status）、Label 或負責人（People）自由組合篩選，只影響這次瀏覽，不會改到設定。點 Issue 會在瀏覽器開啟該 Issue；**Search on GitHub** 會在 GitHub 打開同樣條件的搜尋。
 
 ### 5. Assignee check：狀態和負責人的 team 對不上
 
-Issue 的狀態應該跟負責人的角色一致：In review 該在 QA 手上驗證，Todo 該在 RD 手上處理。卡片 Tag 列最右邊的 ⚠ 按鈕會顯示有幾筆對不上，沒有時不顯示。會列出的情況：
+Issue 的狀態應該跟負責人的角色一致：In review 該在 QA 手上驗證，Todo 該在 RD 手上處理。卡片 Label 列最右邊的 ⚠ 按鈕會顯示有幾筆對不上，沒有時不顯示。會列出的情況：
 
 | 情況 | 說明 | 修正方式 |
 |---|---|---|

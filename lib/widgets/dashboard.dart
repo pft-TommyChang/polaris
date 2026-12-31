@@ -717,7 +717,7 @@ class _DashboardState extends State<Dashboard> {
     final replacement = IssueWatch.tagged(current[index].repository, labels);
     _replacedBy[current[index]] = replacement;
     final watches = List.of(current)..[index] = replacement;
-    _save(watches, 'Unable to save the watch tags.');
+    _save(watches, 'Unable to save the card\'s labels.');
   }
 
   /// Removes card [index].

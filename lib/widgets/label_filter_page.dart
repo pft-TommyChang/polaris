@@ -183,7 +183,7 @@ class _LabelFilterPageState extends State<LabelFilterPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Tags'),
+        title: const Text('Labels'),
         actions: [
           IconButton(
             key: const ValueKey('label-apply'),
@@ -251,7 +251,7 @@ class _LabelFilterPageState extends State<LabelFilterPage> {
                   child: Text(
                     error is GitHubFailure
                         ? error.message
-                        : 'Unable to load tags.',
+                        : 'Unable to load labels.',
                     textAlign: TextAlign.center,
                   ),
                 ),

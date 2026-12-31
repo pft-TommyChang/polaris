@@ -34,7 +34,7 @@ class IssueWatch {
     : labels = null;
 
   /// A user-configured watch: a repo plus the tags it reports on.
-  /// `null` [labels] means All tags; `''` stands for issues without labels.
+  /// `null` [labels] means All labels; `''` stands for issues without labels.
   const IssueWatch.tagged(this.repository, [this.labels])
     : assignee = null,
       status = null;
@@ -58,8 +58,8 @@ class IssueWatch {
   };
 
   String get labelsLabel => switch (labels) {
-    null => 'All tags',
-    final labels when labels.isEmpty => 'No tags',
+    null => 'All labels',
+    final labels when labels.isEmpty => 'No labels selected',
     final labels =>
       (labels.map((l) => l.isEmpty ? 'No labels' : l).toList()
             ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase())))
@@ -136,7 +136,7 @@ class IssueWatch {
 
 /// GitHub search terms keeping issues with any of [labels], matching
 /// [IssueSnapshot.withLabels]: `label:"a","b"` is an OR list and `''`
-/// means `no:label`. `null` (All tags) adds nothing.
+/// means `no:label`. `null` (All labels) adds nothing.
 String? labelQuery(Set<String>? labels) {
   if (labels == null) return null;
   final named = (labels.where((label) => label.isNotEmpty).toList()..sort())

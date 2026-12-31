@@ -979,7 +979,7 @@ class _Tag extends StatelessWidget {
   }
 }
 
-/// One line of the card's saved tags as pills, or "All tags" when it has
+/// One line of the card's saved tags as pills, or "All labels" when it has
 /// none. Overflowing pills scroll sideways (mouse wheel or drag).
 class _TagPills extends StatelessWidget {
   const _TagPills({
@@ -1019,9 +1019,9 @@ class _TagPills extends StatelessWidget {
       child: Row(
         children: [
           if (labels == null)
-            pill('All tags', null, const ValueKey('tag-pill-all'))
+            pill('All labels', null, const ValueKey('tag-pill-all'))
           else if (names.isEmpty)
-            pill('No tags', null, const ValueKey('tag-pill-none'))
+            pill('No labels selected', null, const ValueKey('tag-pill-none'))
           else
             for (final name in names)
               pill(

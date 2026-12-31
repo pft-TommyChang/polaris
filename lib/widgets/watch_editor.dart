@@ -136,7 +136,7 @@ class _WatchEditorState extends State<WatchEditor> {
             const Divider(height: 1),
             _ChoiceTile(
               icon: Icons.sell_outlined,
-              label: 'Tags',
+              label: 'Labels',
               value: IssueWatch.tagged(_repository ?? '', _labels).labelsLabel,
               onTap: canFilter ? _chooseTags : null,
             ),
