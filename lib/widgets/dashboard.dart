@@ -21,7 +21,7 @@ import 'github_link.dart';
 import 'issue_card.dart';
 import 'issue_list_page.dart';
 import 'refresh_control.dart';
-import 'reassign_page.dart';
+import 'assignee_check_page.dart';
 import 'settings_page.dart';
 import 'role_filter_button.dart';
 import 'status_style.dart';
@@ -80,7 +80,7 @@ class _DashboardState extends State<Dashboard> {
   late Future<GitHubUser> _account = _loadAccount();
 
   /// Each role's team members: the toolbar's role filter and the cards'
-  /// re-assign buttons.
+  /// Assignee check buttons.
   late final _roleTeams = RoleTeams(widget.github)..use(widget.settings.value);
 
   /// The toolbar's Assigned Issues / Action Required PRs / Created PRs,
@@ -679,9 +679,9 @@ class _DashboardState extends State<Dashboard> {
             rdMembers: _roleTeams.members(TeamRole.rd),
             assignees: roleMembers,
             onOpenNewIssues: () => _markUnassignedSeen(repoKey),
-            onReassign: () => Navigator.of(context).push<void>(
+            onCheckAssignees: () => Navigator.of(context).push<void>(
               MaterialPageRoute<void>(
-                builder: (_) => ReassignPage(
+                builder: (_) => AssigneeCheckPage(
                   monitor: widget.monitor,
                   github: widget.github,
                   roleTeams: _roleTeams,

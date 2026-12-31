@@ -3,7 +3,7 @@ import 'package:polaris/github_issues.dart';
 import 'package:polaris/issue_monitor.dart';
 
 void main() {
-  test('handBack: QA creator gets it back; RD comes off a shared issue', () {
+  test('assigneeMismatch: In review without QA or with RD, Todo with QA', () {
     const qa = {'carol', 'dave'};
     const rd = {'alice', 'bob'};
     GitHubIssue issue(
@@ -15,28 +15,38 @@ void main() {
       'user': {'login': author},
     });
 
+    // "kind → fix" (fix "-" when there's none); null when they match.
+    String? check(
+      GitHubIssue issue, {
+      Set<String>? qa = qa,
+      Set<String>? rd = rd,
+    }) => switch (issue.assigneeMismatch(qa: qa, rd: rd)) {
+      final m? => '${m.kind.name} → ${m.fix?.join(',') ?? '-'}',
+      null => null,
+    };
+
     // Opened by QA, nobody from QA on it: just the creator.
-    expect(issue(['Alice']).handBack(qa: qa, rd: rd), ['carol']);
+    expect(check(issue(['Alice'])), 'noQaInReview → carol');
     // QA on it with RD: RD comes off, whoever else stays.
-    expect(issue(['Alice', 'dave', 'erin']).handBack(qa: qa, rd: rd), [
-      'dave',
-      'erin',
-    ]);
+    expect(check(issue(['Alice', 'dave', 'erin'])), 'rdInReview → dave,erin');
     // Opened by someone else, RD alongside others: RD comes off too.
-    expect(issue(['bob', 'erin'], author: 'erin').handBack(qa: qa, rd: rd), [
-      'erin',
-    ]);
+    expect(check(issue(['bob', 'erin'], author: 'erin')), 'rdInReview → erin');
     // Only RD and nothing else to hand to: never left unassigned.
-    expect(issue(['bob'], author: 'erin').handBack(qa: qa, rd: rd), isNull);
-    // No RD on it, or not In review: nothing to do.
-    expect(issue(['dave']).handBack(qa: qa, rd: rd), isNull);
-    expect(
-      issue(['alice', 'dave'], status: 'Todo').handBack(qa: qa, rd: rd),
-      isNull,
-    );
-    // RD not loaded: only the QA case.
-    expect(issue(['alice', 'dave']).handBack(qa: qa), isNull);
-    expect(issue(['alice']).handBack(qa: qa), ['carol']);
+    expect(check(issue(['bob'], author: 'erin')), isNull);
+    // No RD on it: matches.
+    expect(check(issue(['dave'])), isNull);
+    // Todo with QA alongside others: QA comes off.
+    expect(check(issue(['alice', 'Dave'], status: 'Todo')), 'qaInTodo → alice');
+    // Todo with only QA: flagged, but nobody to hand it to.
+    expect(check(issue(['dave'], status: 'Todo')), 'qaInTodo → -');
+    // Todo without QA, or another status: matches.
+    expect(check(issue(['alice'], status: 'Todo')), isNull);
+    expect(check(issue(['dave'], status: 'In progress')), isNull);
+    // RD not loaded: only the QA cases.
+    expect(check(issue(['alice', 'dave']), rd: null), isNull);
+    expect(check(issue(['alice']), rd: null), 'noQaInReview → carol');
+    // QA not loaded: no Todo case.
+    expect(check(issue(['dave'], status: 'Todo'), qa: null), isNull);
   });
 
   test(

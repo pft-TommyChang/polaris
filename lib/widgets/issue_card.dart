@@ -37,7 +37,7 @@ class IssueCard extends StatelessWidget {
     this.reorderIndex,
     this.cardHeight = ViewSettings.defaultCardHeight,
     this.showCounts = false,
-    this.onReassign,
+    this.onCheckAssignees,
     this.onOpenNewIssues,
     this.qaMembers,
     this.rdMembers,
@@ -48,9 +48,10 @@ class IssueCard extends StatelessWidget {
   /// (lowercase) count on the chart, total and footer; null = everyone.
   final Set<String>? assignees;
 
-  /// Opens the list of this card's In review issues to hand back to their
-  /// QA creators; the tag row's right end shows how many there are.
-  final VoidCallback? onReassign;
+  /// Opens the card's Assignee check: issues whose status doesn't match
+  /// their assignees' team; the tag row's right end shows how many there
+  /// are.
+  final VoidCallback? onCheckAssignees;
 
   /// The red unassigned badge was tapped (they open on GitHub too).
   final VoidCallback? onOpenNewIssues;
@@ -59,7 +60,7 @@ class IssueCard extends StatelessWidget {
   final Set<String>? qaMembers;
 
   /// RD team logins (lowercase); null until loaded. In review issues with
-  /// RD still assigned alongside others count for re-assign too.
+  /// RD still assigned alongside others count for Assignee check too.
   final Set<String>? rdMembers;
 
   /// Whole card height (Settings → Card height); the chart gets what the
@@ -119,10 +120,13 @@ class IssueCard extends StatelessWidget {
         const <GitHubIssue>[];
     // Unassigned issues wait for someone to pick them up, so they count
     // whatever the Status setting hides or the toolbar's role.
-    // In review issues to hand back to their QA creator, or to take RD off
-    // (re-assign button); each case waits for its team to load.
-    final reassignCount = (repo.snapshot?.issues ?? const <GitHubIssue>[])
-        .where((issue) => issue.handBack(qa: qaMembers, rd: rdMembers) != null)
+    // Issues whose status doesn't match their assignees' team (Assignee
+    // check button); each case waits for its team to load.
+    final mismatchCount = (repo.snapshot?.issues ?? const <GitHubIssue>[])
+        .where(
+          (issue) =>
+              issue.assigneeMismatch(qa: qaMembers, rd: rdMembers) != null,
+        )
         .length;
     final newCount = (repo.snapshot?.issues ?? const <GitHubIssue>[])
         .where((issue) => issue.assignees.isEmpty)
@@ -356,12 +360,15 @@ class IssueCard extends StatelessWidget {
                           dark: dark,
                         ),
                       ),
-                      // Only when something is waiting to go back.
-                      if ((onReassign, reassignCount) case (
-                        final onReassign?,
+                      // Only when some status and assignee don't match.
+                      if ((onCheckAssignees, mismatchCount) case (
+                        final onCheck?,
                         > 0,
                       ))
-                        _ReassignButton(count: reassignCount, onTap: onReassign)
+                        _AssigneeCheckButton(
+                          count: mismatchCount,
+                          onTap: onCheck,
+                        )
                       else
                         const SizedBox(width: 12),
                     ],
@@ -812,11 +819,11 @@ class _NewIssuesBadge extends StatelessWidget {
   }
 }
 
-/// The tag row's right end: re-assign In review issues to their QA creators,
-/// with how many are waiting (shown only when some are). Its own tap, not
-/// the tag list's.
-class _ReassignButton extends StatelessWidget {
-  const _ReassignButton({required this.count, required this.onTap});
+/// The tag row's right end: how many issues' status doesn't match their
+/// assignees' team (shown only when some don't); opens Assignee check. Its
+/// own tap, not the tag list's.
+class _AssigneeCheckButton extends StatelessWidget {
+  const _AssigneeCheckButton({required this.count, required this.onTap});
 
   final int count;
   final VoidCallback onTap;
@@ -826,9 +833,10 @@ class _ReassignButton extends StatelessWidget {
     final color = Theme.of(context).colorScheme.onSurface;
     return Tooltip(
       message:
-          'Re-assign ${plural(count, 'In review issue')} to their QA creators',
+          "Assignee check: ${plural(count, 'issue')} whose status doesn't "
+          "match the assignee's team",
       child: InkWell(
-        key: const ValueKey('reassign'),
+        key: const ValueKey('assignee-check'),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(8, 0, 12, 0),

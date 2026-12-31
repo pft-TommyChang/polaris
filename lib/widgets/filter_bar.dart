@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../github_issues.dart';
 import 'label_pill.dart';
 
-// The pill filter rows shared by Open Issues and Batch re-assign (Status,
+// The pill filter rows shared by Open Issues and Assignee check (Status,
 // Tags, People), with GitHub's issue-list colors.
 
 /// Colors from GitHub's issue list (Primer light / dark).

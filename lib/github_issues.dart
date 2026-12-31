@@ -283,7 +283,7 @@ class GitHubIssue {
 
   /// In review, opened by someone in [qa] (lowercase logins), but with
   /// nobody from [qa] assigned: ready to hand back to its QA creator to
-  /// verify (the card's re-assign list).
+  /// verify.
   bool awaitsQaCreator(Set<String> qa) {
     final creator = author?.toLowerCase();
     return status?.toLowerCase() == 'in review' &&
@@ -292,22 +292,41 @@ class GitHubIssue {
         !assignees.any((login) => qa.contains(login.toLowerCase()));
   }
 
-  /// What Batch re-assign would make this In review issue's assignees, or
-  /// null when there's nothing to do (the card's re-assign list):
-  /// - opened by QA with nobody from QA assigned ([awaitsQaCreator]): just
-  ///   its creator;
-  /// - otherwise, with someone from [rd] among several assignees: the
-  ///   others, RD taken off. Never leaves it unassigned.
-  /// [qa] and [rd] are lowercase logins; null while not loaded.
-  List<String>? handBack({Set<String>? qa, Set<String>? rd}) {
-    if (status?.toLowerCase() != 'in review') return null;
-    if (qa != null && awaitsQaCreator(qa)) return [author!];
-    if (rd == null) return null;
-    final kept = [
+  /// Whether this issue's status and its assignees' team don't match (the
+  /// card's Assignee check list), and how to fix it; null when they match:
+  /// - In review, opened by QA, nobody from QA assigned ([awaitsQaCreator]):
+  ///   just its creator;
+  /// - In review with someone from [rd] among several assignees: the
+  ///   others, RD taken off;
+  /// - Todo with someone from [qa] assigned: the others, QA taken off; with
+  ///   only QA there's nobody to keep, so no fix (assign RD on GitHub).
+  /// A fix never leaves it unassigned. [qa] and [rd] are lowercase logins;
+  /// null while not loaded.
+  AssigneeMismatch? assigneeMismatch({Set<String>? qa, Set<String>? rd}) {
+    List<String> without(Set<String> team) => [
       for (final login in assignees)
-        if (!rd.contains(login.toLowerCase())) login,
+        if (!team.contains(login.toLowerCase())) login,
     ];
-    return kept.isNotEmpty && kept.length < assignees.length ? kept : null;
+    switch (status?.toLowerCase()) {
+      case 'in review':
+        if (qa != null && awaitsQaCreator(qa)) {
+          return AssigneeMismatch(MismatchKind.noQaInReview, [author!]);
+        }
+        if (rd == null) return null;
+        final kept = without(rd);
+        return kept.isNotEmpty && kept.length < assignees.length
+            ? AssigneeMismatch(MismatchKind.rdInReview, kept)
+            : null;
+      case 'todo':
+        if (qa == null) return null;
+        final kept = without(qa);
+        if (kept.length == assignees.length) return null;
+        return AssigneeMismatch(
+          MismatchKind.qaInTodo,
+          kept.isEmpty ? null : kept,
+        );
+    }
+    return null;
   }
 
   /// Severity from the `S1`/`S2` labels; anything else counts as `S3`.
@@ -322,6 +341,27 @@ class GitHubIssue {
 
   Uri urlFor(String repository) =>
       Uri.https('github.com', '/$repository/issues/$number');
+}
+
+/// How an issue's status and its assignees' team don't match.
+enum MismatchKind {
+  /// In review, opened by QA, but nobody from QA assigned to verify it.
+  noQaInReview,
+
+  /// In review, RD still assigned alongside others.
+  rdInReview,
+
+  /// Todo, but QA assigned.
+  qaInTodo,
+}
+
+/// [GitHubIssue.assigneeMismatch]: what's off, and the assignees that fix
+/// it (null when Polaris can't tell who should have it).
+class AssigneeMismatch {
+  const AssigneeMismatch(this.kind, this.fix);
+
+  final MismatchKind kind;
+  final List<String>? fix;
 }
 
 const severities = ['S1', 'S2', 'S3'];

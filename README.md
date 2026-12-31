@@ -1,3 +1,5 @@
+<img src="macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_256.png" alt="Polaris icon" width="128" />
+
 # Polaris - GitHub Issue Monitor
 
 <img src="docs/screenshot.png" alt="Polaris screenshot" width="300" />
@@ -25,7 +27,7 @@ Polaris 是 macOS 上的 GitHub Issue 監控器，在一個小視窗裡看各個
 
    如果公司的 organization 有 SSO，登入後還要在瀏覽器授權該 organization。
 
-Polaris 透過本機的 `gh` 查詢 GitHub，也不另外保存你的帳號密碼。除了你在「Re-assign」頁面按下 **Batch re-assign** 之外，不會修改任何 Issue。
+Polaris 透過本機的 `gh` 查詢 GitHub，也不另外保存你的帳號密碼。除了你在「Assignee check」頁面按下 **Fix assignees** 之外，不會修改任何 Issue。
 
 ## 開始使用
 
@@ -41,7 +43,7 @@ Polaris 透過本機的 `gh` 查詢 GitHub，也不另外保存你的帳號密�
 | 右上角數字 | 目前顯示的 Issue 總數 | 在 GitHub 打開同樣的查詢 |
 | 總數左邊的紅色徽章 | 尚未指派的新 Issue 數量（不受 Status 設定影響），沒有時不顯示 | 在 GitHub 查看這些 Issue |
 | 🏷 Tag 列 | 這張卡片只看哪些 Tag，`All tags` 代表全部 | 打開 Tag 清單，勾選要看的 Tag |
-| Tag 列右側 ⚠ | 要交回 QA 開單者的 In review Issue 數量，沒有時不顯示 | 打開 Re-assign 頁面（見下方） |
+| Tag 列右側 ⚠ | 狀態和負責人 team 對不上的 Issue 數量，沒有時不顯示 | 打開 Assignee check 頁面（見下方） |
 | 長條圖 | 每個人負責的 Issue 數，依嚴重度分色 | 查看該成員的 Issue 清單 |
 | 底部標籤 | `S1`/`S2`/`S3`、各狀態的數量 | 查看對應的 Issue |
 | 右下 ⌃ | 收合 / 展開卡片 | |
@@ -64,26 +66,28 @@ Polaris 透過本機的 `gh` 查詢 GitHub，也不另外保存你的帳號密�
 
 從卡片標題或成員長條進入 Issue 清單時，會帶入卡片當下顯示的狀態，所以清單一開始的數量和你點的數字一樣。之後可以用上方的 **Filter** 依狀態（Status）、Tag 或負責人（People）自由組合篩選，只影響這次瀏覽，不會改到設定。點 Issue 會在瀏覽器開啟該 Issue；**Search on GitHub** 會在 GitHub 打開同樣條件的搜尋。
 
-### 5. 把 In review 的 Issue 交回 QA
+### 5. Assignee check：狀態和負責人的 team 對不上
 
-RD 修好、把狀態改成 In review 之後，QA 開的單要交回開單的 QA 驗證。卡片 Tag 列最右邊的 ⚠ 按鈕會顯示有幾筆符合下面條件，沒有時不顯示：
+Issue 的狀態應該跟負責人的角色一致：In review 該在 QA 手上驗證，Todo 該在 RD 手上處理。卡片 Tag 列最右邊的 ⚠ 按鈕會顯示有幾筆對不上，沒有時不顯示。會列出的情況：
 
-- 狀態是 **In review**
-- 開單者是 **QA** 的成員（Setting → Teams → QA，預設 `perfect-corp/qa`，可以設定多個 team）
-- 目前的 assignee 裡**沒有** QA 的成員
+| 情況 | 說明 | 修正方式 |
+|---|---|---|
+| In review，沒有 QA 在驗 | 開單者是 **QA** 的成員（Setting → Teams → QA，預設 `perfect-corp/qa`，可以設定多個 team），但目前的 assignee 裡**沒有** QA 的成員 | 改成只指派給開單者（原本的 assignee 會被移除） |
+| In review，RD 還掛著 | assignee 有多人且其中有 **RD** 的成員（Setting → Teams → RD） | 只把 RD 拿掉，其他 assignee 保留 |
+| Todo，卻指派給 QA | assignee 裡有 QA 的成員 | 有其他 assignee 時只把 QA 拿掉；只有 QA 時 Polaris 不知道該給哪位 RD，只會列出來，請到 GitHub 指派 |
 
-另一種情況也會列出來：狀態是 **In review**、assignee 有多人且其中有 **RD** 的成員（Setting → Teams → RD）。這種只會把 RD 拿掉，其他 assignee 保留；如果 assignee 只有 RD，不會動，避免變成沒人負責。
+修正後一定還有人負責：例如 In review 只指派給 RD、Todo 只指派給 QA，都不會自動移除。
 
-點按鈕會打開 **Batch re-assign** 頁面，列出這些 Issue：
+點按鈕會打開 **Assignee check** 頁面，列出這些 Issue：
 
+- 每一筆顯示狀態，旁邊寫著哪裡對不上、會怎麼修；下一行是目前的 assignee，→ 右邊是修正後的 assignee（沒辦法自動修的沒有 →）。
 - 上方的 People 列跟 Open Issues 一樣：每個目前的 assignee 是一個頭像加數字的小標籤（滑鼠停上去看名字），點一下切換顯示／隱藏，例如把其他人都點掉，就只看某個人手上的 Issue。
-- 每一筆都有勾選框，預設全選；可以用 All / None 一次全選或全不選，也可以點右邊的圖示在 GitHub 開啟該 Issue。
-- **Batch re-assign** 只會處理目前顯示、而且有勾選的 Issue。
-- 按下 **Batch re-assign** 後：QA 開的單改成只指派給開單者（原本的 assignee 會被移除）；RD 那種只把 RD 從 assignee 拿掉。每筆的 → 右邊就是改完後的 assignee。
-- 如果開單者沒有該 Repo 的權限，GitHub 無法指派給他，那一筆會顯示失敗原因並留在清單上。
-- 完成後會自動重新整理，已經交回的 Issue 會從清單消失。
+- 能自動修的都有勾選框，預設全選；可以用 All / None 一次全選或全不選，也可以點右邊的圖示在 GitHub 開啟該 Issue。沒辦法自動修的勾選框是灰的。
+- **Fix assignees** 只會處理目前顯示、而且有勾選的 Issue。
+- 如果要指派的人沒有該 Repo 的權限，GitHub 無法指派給他，那一筆會顯示失敗原因並留在清單上。
+- 完成後會自動重新整理，修好的 Issue 會從清單消失。
 
-這是 Polaris 唯一會修改 GitHub 的功能，需要 `gh` 登入的帳號對該 Repo 有修改 Issue 的權限。讀取 QA team 成員只需要 Polaris 原本就要的 `repo` 權限，但必須是該組織的成員（外部協作者看不到組織的 team）；讀不到時，Re-assign 頁面會說明原因，卡片上也不會出現 ⚠。
+這是 Polaris 唯一會修改 GitHub 的功能，需要 `gh` 登入的帳號對該 Repo 有修改 Issue 的權限。讀取 QA team 成員只需要 Polaris 原本就要的 `repo` 權限，但必須是該組織的成員（外部協作者看不到組織的 team）；讀不到時，Assignee check 頁面會說明原因，卡片上也不會出現 ⚠。
 
 ### 6. 工具列
 
@@ -109,7 +113,7 @@ RD 修好、把狀態改成 In review 之後，QA 開的單要交回開單的 QA
 | Refresh Time | 自動更新間隔：5 / 10 / 30 / 60 分鐘，或關閉。預設 10 分鐘 |
 | Card Height | 卡片高度 |
 | Chart Counts | 在長條圖上顯示數字 |
-| Teams | 各角色對應的 GitHub team（格式 `organization/team`，可以多個）。預設 RD：`perfect-corp/app-ap`、`perfect-corp/app-ai`；PM：`perfect-corp/pm`；QA：`perfect-corp/qa`。工具列的角色按鈕會用到；QA 也用在 Re-assign |
+| Teams | 各角色對應的 GitHub team（格式 `organization/team`，可以多個）。預設 RD：`perfect-corp/app-ap`、`perfect-corp/app-ai`；PM：`perfect-corp/pm`；QA：`perfect-corp/qa`。工具列的角色按鈕會用到；QA、RD 也用在 Assignee check |
 | Notifications | 紅點亮起時發 macOS 通知。總開關之下分兩類個別開關：**Personal**（Assigned Issues、Action Required 有新項目）與 **Watched Repos**（監控的 Repo 出現新的未指派 Issue，即卡片紅色徽章增加）。預設開啟、只開 Personal。點通知會在 GitHub 開啟該項目，個人類的紅點同時消失。**Send Test Notification** 不受開關影響，可測試通知是否被 macOS 允許；被封鎖時可直接打開系統設定 |
 | Badge | Dock 圖示的紅色數字：還沒看過的新項目數，為 0 時消失。總開關之下每類一個開關：**Assigned Issues**、**Action Required**（預設開啟，點開看過後減少），**New Issues**（預設關閉：監控 Repo 自上次點卡片紅色徽章後新出現的未指派 Issue，點徽章或 New Issues 通知後歸 0）。**Show Test Badge** 不受開關影響，在 Dock 圖示上顯示範例數字 8 約 5 秒，之後恢復原本的徽章 |
 | Check for updates | 在 About 區：向 GitHub 查最新版本。有新版時按 **Install update**，Polaris 會自動下載、核對 SHA-256、替換並重新啟動，不會再出現「無法驗證開發者」的警告（透過 `gh` 下載，macOS 不會標記為網路下載）。Polaris.app 需要放在「應用程式」等可寫入的資料夾；失敗時可按 **Open release page** 手動下載。Polaris 開啟約 5 秒後及之後每天也會自動檢查，有新版就跳出同一個視窗詢問；按 **Skip This Version** 後不會再為這一版自動詢問（手動 Check for updates 仍會顯示），更新的版本出來時會再問 |

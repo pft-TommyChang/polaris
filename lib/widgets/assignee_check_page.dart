@@ -11,13 +11,14 @@ import 'label_pill.dart';
 import 'status_style.dart';
 import 'toast.dart';
 
-/// A card's In review issues to re-assign ([GitHubIssue.handBack]): opened
-/// by QA but assigned to nobody from QA (back to their creators), or with
-/// RD still assigned alongside others (RD taken off). Each has a checkbox
-/// (all checked at first); Batch re-assign changes the checked ones on
+/// A card's issues whose status and assignees' team don't match
+/// ([GitHubIssue.assigneeMismatch]): In review but not with QA (back to its
+/// QA creator, or RD taken off), or Todo but with QA (QA taken off). Each
+/// one with a fix has a checkbox (all checked at first); Fix assignees
+/// changes the checked ones on GitHub. Ones without a fix only open on
 /// GitHub.
-class ReassignPage extends StatefulWidget {
-  const ReassignPage({
+class AssigneeCheckPage extends StatefulWidget {
+  const AssigneeCheckPage({
     super.key,
     required this.monitor,
     required this.github,
@@ -35,21 +36,22 @@ class ReassignPage extends StatefulWidget {
   final IssueWatch watch;
 
   @override
-  State<ReassignPage> createState() => _ReassignPageState();
+  State<AssigneeCheckPage> createState() => _AssigneeCheckPageState();
 }
 
-class _ReassignPageState extends State<ReassignPage> {
-  /// Unchecked issue numbers; everything else (new arrivals too) is checked.
+class _AssigneeCheckPageState extends State<AssigneeCheckPage> {
+  /// Unchecked issue numbers; every other fixable one (new arrivals too) is
+  /// checked.
   final _unchecked = <int>{};
 
-  /// Issue numbers being re-assigned right now.
+  /// Issue numbers being fixed right now.
   final _working = <int>{};
 
-  /// Why an issue couldn't be re-assigned, by number; cleared on retry.
+  /// Why an issue couldn't be fixed, by number; cleared on retry.
   final _failed = <int, String>{};
 
   /// The People row: current assignees whose issues are shown (`''` =
-  /// unassigned); null = everyone. Batch re-assign only touches shown ones.
+  /// unassigned); null = everyone. Fix assignees only touches shown ones.
   Set<String>? _people;
 
   bool _shown(GitHubIssue issue) => switch (_people) {
@@ -60,8 +62,8 @@ class _ReassignPageState extends State<ReassignPage> {
           : issue.assignees.any(people.contains),
   };
 
-  /// [issue]'s assignees after Batch re-assign; null: not in the list.
-  List<String>? _target(GitHubIssue issue) => issue.handBack(
+  /// What's off with [issue]; null: not in the list.
+  AssigneeMismatch? _mismatch(GitHubIssue issue) => issue.assigneeMismatch(
     qa: widget.roleTeams.members(TeamRole.qa),
     rd: widget.roleTeams.members(TeamRole.rd),
   );
@@ -70,12 +72,16 @@ class _ReassignPageState extends State<ReassignPage> {
     for (final issue
         in widget.monitor.cardFor(widget.watch).snapshot?.issues ??
             const <GitHubIssue>[])
-      if (_target(issue) != null) issue,
+      if (_mismatch(issue) != null) issue,
   ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
 
-  Future<void> _reassign(List<GitHubIssue> issues) async {
+  bool _fixable(GitHubIssue issue) => _mismatch(issue)?.fix != null;
+
+  Future<void> _fix(List<GitHubIssue> issues) async {
     final toast = toaster(context);
-    final targets = {for (final issue in issues) issue.number: _target(issue)!};
+    final targets = {
+      for (final issue in issues) issue.number: _mismatch(issue)!.fix!,
+    };
     setState(() {
       _working.addAll(issues.map((issue) => issue.number));
       for (final issue in issues) {
@@ -124,10 +130,10 @@ class _ReassignPageState extends State<ReassignPage> {
     final failed = issues.length - done;
     toast(
       failed == 0
-          ? 'Re-assigned ${plural(done, 'issue')}'
-          : 'Re-assigned $done, ${plural(failed, 'issue')} failed',
+          ? 'Fixed assignees on ${plural(done, 'issue')}'
+          : 'Fixed $done, ${plural(failed, 'issue')} failed',
     );
-    // Re-assigned issues leave the list once GitHub reports them.
+    // Fixed issues leave the list once GitHub reports them.
     await widget.monitor.refresh();
   }
 
@@ -148,8 +154,9 @@ class _ReassignPageState extends State<ReassignPage> {
       builder: (context, _) {
         final all = _issues;
         final issues = all.where(_shown).toList();
+        final fixable = issues.where(_fixable).toList();
         final checked = [
-          for (final issue in issues)
+          for (final issue in fixable)
             if (!_unchecked.contains(issue.number)) issue,
         ];
         final busy = _working.isNotEmpty;
@@ -159,21 +166,16 @@ class _ReassignPageState extends State<ReassignPage> {
             widget.monitor.cardFor(widget.watch).snapshot != null &&
             teams.members(TeamRole.qa) != null;
         return Scaffold(
-          appBar: AppBar(title: const Text('Batch re-assign')),
+          appBar: AppBar(title: const Text('Assignee check')),
           body: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '${widget.watch.repoName} · In review, assign to QA',
-                        style: TextStyle(color: scheme.onSurfaceVariant),
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  "${widget.watch.repoName} · Status doesn't match the "
+                  "assignee's team",
+                  style: TextStyle(color: scheme.onSurfaceVariant),
                 ),
               ),
               // Who has them now, like Open Issues' People row.
@@ -189,29 +191,35 @@ class _ReassignPageState extends State<ReassignPage> {
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      TextButton(
-                        key: const ValueKey('reassign-all'),
-                        style: _smallButton,
-                        onPressed: busy || checked.length == issues.length
-                            ? null
-                            : () => setState(
-                                () => _unchecked.removeAll(
-                                  issues.map((issue) => issue.number),
+                      Tooltip(
+                        message: 'Check every issue that can be fixed',
+                        child: TextButton(
+                          key: const ValueKey('assignee-check-all'),
+                          style: _smallButton,
+                          onPressed: busy || checked.length == fixable.length
+                              ? null
+                              : () => setState(
+                                  () => _unchecked.removeAll(
+                                    fixable.map((issue) => issue.number),
+                                  ),
                                 ),
-                              ),
-                        child: const Text('All'),
+                          child: const Text('All'),
+                        ),
                       ),
-                      TextButton(
-                        key: const ValueKey('reassign-none'),
-                        style: _smallButton,
-                        onPressed: busy || checked.isEmpty
-                            ? null
-                            : () => setState(
-                                () => _unchecked.addAll(
-                                  issues.map((issue) => issue.number),
+                      Tooltip(
+                        message: 'Uncheck every issue',
+                        child: TextButton(
+                          key: const ValueKey('assignee-check-none'),
+                          style: _smallButton,
+                          onPressed: busy || checked.isEmpty
+                              ? null
+                              : () => setState(
+                                  () => _unchecked.addAll(
+                                    fixable.map((issue) => issue.number),
+                                  ),
                                 ),
-                              ),
-                        child: const Text('None'),
+                          child: const Text('None'),
+                        ),
                       ),
                     ],
                   ),
@@ -250,7 +258,7 @@ class _ReassignPageState extends State<ReassignPage> {
                     : issues.isEmpty
                     ? Center(
                         child: Text(
-                          'No In review issue to re-assign.',
+                          "Every issue's status matches its assignees.",
                           style: TextStyle(color: scheme.onSurfaceVariant),
                         ),
                       )
@@ -259,7 +267,7 @@ class _ReassignPageState extends State<ReassignPage> {
                         separatorBuilder: (_, _) => const Divider(height: 1),
                         itemBuilder: (context, index) => _IssueTile(
                           issue: issues[index],
-                          target: _target(issues[index])!,
+                          mismatch: _mismatch(issues[index])!,
                           checked: !_unchecked.contains(issues[index].number),
                           working: _working.contains(issues[index].number),
                           failure: _failed[issues[index].number],
@@ -281,21 +289,24 @@ class _ReassignPageState extends State<ReassignPage> {
               const Divider(height: 1),
               Padding(
                 padding: const EdgeInsets.all(12),
-                child: FilledButton.icon(
-                  key: const ValueKey('reassign-batch'),
-                  onPressed: busy || checked.isEmpty
-                      ? null
-                      : () => _reassign(checked),
-                  icon: busy
-                      ? const SizedBox.square(
-                          dimension: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.warning_amber_outlined, size: 18),
-                  label: Text(
-                    busy
-                        ? 'Re-assigning…'
-                        : 'Batch re-assign ${checked.length}',
+                child: Tooltip(
+                  message:
+                      'Change the checked issues\' assignees on GitHub to '
+                      'the ones after →',
+                  child: FilledButton.icon(
+                    key: const ValueKey('assignee-check-fix'),
+                    onPressed: busy || checked.isEmpty
+                        ? null
+                        : () => _fix(checked),
+                    icon: busy
+                        ? const SizedBox.square(
+                            dimension: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.auto_fix_high, size: 18),
+                    label: Text(
+                      busy ? 'Fixing…' : 'Fix assignees (${checked.length})',
+                    ),
                   ),
                 ),
               ),
@@ -310,7 +321,7 @@ class _ReassignPageState extends State<ReassignPage> {
 class _IssueTile extends StatelessWidget {
   const _IssueTile({
     required this.issue,
-    required this.target,
+    required this.mismatch,
     required this.checked,
     required this.working,
     required this.failure,
@@ -321,8 +332,8 @@ class _IssueTile extends StatelessWidget {
 
   final GitHubIssue issue;
 
-  /// Its assignees after Batch re-assign.
-  final List<String> target;
+  /// What's off, and its assignees after Fix assignees.
+  final AssigneeMismatch mismatch;
   final bool checked;
   final bool working;
   final String? failure;
@@ -330,10 +341,21 @@ class _IssueTile extends StatelessWidget {
   final ValueChanged<bool> onChanged;
   final VoidCallback onOpen;
 
+  /// Why it's listed, and what Fix assignees does about it.
+  String get _reason => switch (mismatch.kind) {
+    MismatchKind.noQaInReview => 'No QA assigned to verify · back to creator',
+    MismatchKind.rdInReview => 'RD still assigned · take RD off',
+    MismatchKind.qaInTodo when mismatch.fix == null =>
+      'Only QA assigned · assign RD on GitHub',
+    MismatchKind.qaInTodo => 'QA assigned · take QA off',
+  };
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final muted = TextStyle(color: scheme.onSurfaceVariant, fontSize: 12);
+    final fix = mismatch.fix;
     Widget person(String login, String? avatar) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -348,81 +370,114 @@ class _IssueTile extends StatelessWidget {
         ),
       ],
     );
-    return CheckboxListTile(
-      key: ValueKey('reassign-issue-${issue.number}'),
-      value: checked,
-      onChanged: enabled ? (on) => onChanged(on ?? false) : null,
-      controlAffinity: ListTileControlAffinity.leading,
-      dense: true,
-      title: Text(
-        '#${issue.number} ${issue.title}',
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-      ),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SizedBox(height: 4),
-          // Its project status, like Open Issues' Status pills.
-          LabelPill(
-            key: ValueKey('reassign-status-${issue.number}'),
-            name: switch (issue.status) {
-              final status? when status.isNotEmpty => status,
-              _ => 'No status',
-            },
-            hex: (issue.status ?? '').statusHex,
-            dark: Theme.of(context).brightness == Brightness.dark,
-            fontSize: 11,
-            leading: GitHubStatusIcon(
-              status: issue.status,
-              size: 12,
-              color: LabelPill.foregroundFor(
-                (issue.status ?? '').statusHex,
-                dark: Theme.of(context).brightness == Brightness.dark,
-              ),
-            ),
-          ),
-          const SizedBox(height: 4),
-          // Current assignees → after (the creator, or the others with RD
-          // taken off).
-          Wrap(
-            spacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              if (issue.assignees.isEmpty)
-                Text('Unassigned', style: muted)
-              else
-                for (final login in issue.assignees)
-                  person(login, issue.assigneeAvatars[login]),
-              Icon(Icons.arrow_forward, size: 12, color: scheme.primary),
-              for (final login in target)
-                person(
-                  login,
-                  issue.assigneeAvatars[login] ??
-                      (login == issue.author ? issue.authorAvatar : null),
+    // Tight checkbox, open icon and gaps so the title shows more text.
+    return ListTileTheme.merge(
+      horizontalTitleGap: 4,
+      minLeadingWidth: 0,
+      child: CheckboxListTile(
+        key: ValueKey('assignee-check-issue-${issue.number}'),
+        // No fix: nothing to check (it only opens on GitHub).
+        value: fix != null && checked,
+        onChanged: enabled && fix != null
+            ? (on) => onChanged(on ?? false)
+            : null,
+        controlAffinity: ListTileControlAffinity.leading,
+        dense: true,
+        contentPadding: const EdgeInsets.only(left: 4, right: 10),
+        visualDensity: const VisualDensity(horizontal: -4),
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        checkboxScaleFactor: 0.85,
+        title: Text(
+          '#${issue.number} ${issue.title}',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SizedBox(height: 4),
+            // Its project status, like Open Issues' Status pills, then why
+            // it doesn't match.
+            Wrap(
+              spacing: 6,
+              runSpacing: 2,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                LabelPill(
+                  key: ValueKey('assignee-check-status-${issue.number}'),
+                  name: switch (issue.status) {
+                    final status? when status.isNotEmpty => status,
+                    _ => 'No status',
+                  },
+                  hex: (issue.status ?? '').statusHex,
+                  dark: dark,
+                  fontSize: 11,
+                  leading: GitHubStatusIcon(
+                    status: issue.status,
+                    size: 12,
+                    color: LabelPill.foregroundFor(
+                      (issue.status ?? '').statusHex,
+                      dark: dark,
+                    ),
+                  ),
                 ),
-            ],
-          ),
-          if (failure case final failure?)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text(
-                failure,
-                style: TextStyle(color: scheme.error, fontSize: 12),
+                Text(
+                  _reason,
+                  key: ValueKey('assignee-check-reason-${issue.number}'),
+                  style: muted,
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            // Current assignees → after (the creator, or the others with RD
+            // or QA taken off); just the current ones when there's no fix.
+            Wrap(
+              spacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (issue.assignees.isEmpty)
+                  Text('Unassigned', style: muted)
+                else
+                  for (final login in issue.assignees)
+                    person(login, issue.assigneeAvatars[login]),
+                if (fix != null) ...[
+                  Icon(Icons.arrow_forward, size: 12, color: scheme.primary),
+                  for (final login in fix)
+                    person(
+                      login,
+                      issue.assigneeAvatars[login] ??
+                          (login == issue.author ? issue.authorAvatar : null),
+                    ),
+                ],
+              ],
+            ),
+            if (failure case final failure?)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  failure,
+                  style: TextStyle(color: scheme.error, fontSize: 12),
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
+        secondary: working
+            ? const SizedBox.square(
+                dimension: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : IconButton(
+                tooltip: 'Open on GitHub',
+                icon: const Icon(Icons.open_in_new, size: 14),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(
+                  width: 28,
+                  height: 28,
+                ),
+                visualDensity: VisualDensity.compact,
+                onPressed: onOpen,
+              ),
       ),
-      secondary: working
-          ? const SizedBox.square(
-              dimension: 16,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : IconButton(
-              tooltip: 'Open on GitHub',
-              icon: const Icon(Icons.open_in_new, size: 16),
-              onPressed: onOpen,
-            ),
     );
   }
 }

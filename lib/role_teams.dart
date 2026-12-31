@@ -4,7 +4,7 @@ import 'github_issues.dart';
 import 'view_settings.dart';
 
 /// Members of each role's teams (Setting → Teams): the toolbar's role
-/// filter and the cards' re-assign button. Loaded at launch, and again for
+/// filter and the cards' Assignee check button. Loaded at launch, and again for
 /// a role when its teams change; nothing on a plain refresh.
 class RoleTeams extends ChangeNotifier {
   RoleTeams(this._github);
@@ -20,7 +20,7 @@ class RoleTeams extends ChangeNotifier {
   /// Everyone in any of [role]'s teams, lowercase; null until loaded, or
   /// when any of its teams can't be read. All or nothing: someone missing
   /// would pass for not being in the role (and, for QA, get their issue
-  /// re-assigned).
+  /// assignees changed).
   Set<String>? members(TeamRole role) => _members[role];
 
   /// Why one of [role]'s teams couldn't be read, if one couldn't.
