@@ -448,9 +448,16 @@ final class MenuBarController: NSObject {
       base = Self.pullRequestIcon(color: color, size: size - 0.5, created: true)
     }
     guard entry["unseen"] as? Bool == true else { return base }
-    let dot = NSImage(size: base.size, flipped: false) { rect in
-      base.draw(in: rect)
-      let side = rect.width * 0.45
+    // The dot sits off the icon's top-right corner, clear of it: the canvas
+    // grows right for it, and up and down alike so the icon stays centered.
+    // Kept short so the bar's 22-point height still fits it.
+    let side = (base.size.width * 0.35).rounded()
+    let padX = (side * 0.8).rounded()
+    let padY = (side * 0.6).rounded()
+    let canvas = NSSize(width: base.size.width + padX, height: base.size.height + 2 * padY)
+    let dot = NSImage(size: canvas, flipped: false) { rect in
+      base.draw(
+        in: NSRect(x: 0, y: padY, width: base.size.width, height: base.size.height))
       NSColor.systemRed.setFill()
       NSBezierPath(
         ovalIn: NSRect(x: rect.maxX - side, y: rect.maxY - side, width: side, height: side)

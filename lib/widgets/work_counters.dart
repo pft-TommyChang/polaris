@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../my_work.dart';
 
 /// The account pill's counters: an icon and a number per [WorkKind], with a
-/// red dot on the icon while it has new items. Tapping one opens its items
+/// red dot off the icon's top-right while it has new items. Tapping one opens its items
 /// on GitHub and clears the dot.
 class WorkCounters extends StatelessWidget {
   const WorkCounters({super.key, required this.work, required this.onOpen});
@@ -86,6 +86,8 @@ class _Counter extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                // The dot sits off the icon's top-right corner, over the
+                // padding: clear of the icon, and the row doesn't shift.
                 SizedBox.square(
                   dimension: iconSize,
                   child: Stack(
@@ -95,18 +97,14 @@ class _Counter extends StatelessWidget {
                       if (unseen)
                         Positioned(
                           key: ValueKey('work-${kind.name}-dot'),
-                          right: -2.5,
+                          right: -3,
                           top: -2.5,
                           child: Container(
-                            width: 6.5,
-                            height: 6.5,
-                            decoration: BoxDecoration(
-                              color: const Color(0xffff3b30),
+                            width: 5,
+                            height: 5,
+                            decoration: const BoxDecoration(
+                              color: Color(0xffff3b30),
                               shape: BoxShape.circle,
-                              border: Border.all(
-                                color: scheme.surface,
-                                width: 1,
-                              ),
                             ),
                           ),
                         ),
@@ -114,8 +112,12 @@ class _Counter extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 3),
+                // Fixed size: a bigger count makes the row wider, never
+                // smaller text.
                 Text(
                   count == null ? '–' : '$count',
+                  maxLines: 1,
+                  softWrap: false,
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w500,
