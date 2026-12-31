@@ -1,7 +1,10 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 
 import '../github_issues.dart';
 import 'github_help.dart';
+import 'wheel_scroll_row.dart';
 
 /// Last account loaded per GitHub client, so the toolbar and the Watches
 /// page show it at once while it's rechecked.
@@ -135,30 +138,43 @@ class AccountChip extends StatelessWidget {
             ),
           ),
           padding: EdgeInsets.fromLTRB(4, 3, trailing == null ? 10 : 3, 3),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AccountAvatar(
-                url: user?.avatarUrl,
-                loading: loading,
-                size: 20,
-                color: color,
-              ),
-              Flexible(
-                child: _Name(
-                  label,
-                  // The login shows whole or not at all; status labels
-                  // (Sign in, Offline…) ellipsize.
-                  wholeOnly: user != null,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12,
-                    color: loading ? scheme.onSurfaceVariant : color,
+          child: LayoutBuilder(
+            builder: (context, constraints) => Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AccountAvatar(
+                  url: user?.avatarUrl,
+                  loading: loading,
+                  size: 20,
+                  color: color,
+                ),
+                Flexible(
+                  child: _Name(
+                    label,
+                    // The login shows whole or not at all; status labels
+                    // (Sign in, Offline…) ellipsize.
+                    wholeOnly: user != null,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12,
+                      color: loading ? scheme.onSurfaceVariant : color,
+                    ),
                   ),
                 ),
-              ),
-              if (trailing != null) ...[const SizedBox(width: 4), trailing],
-            ],
+                if (trailing != null) ...[
+                  const SizedBox(width: 4),
+                  // Never wider than the pill leaves (avatar, gap): in a very
+                  // narrow window the counters scroll sideways instead of
+                  // overflowing; the login hides first.
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: max(0, constraints.maxWidth - 20 - 4),
+                    ),
+                    child: WheelScrollRow(child: trailing),
+                  ),
+                ],
+              ],
+            ),
           ),
         );
         return Semantics(

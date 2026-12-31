@@ -442,7 +442,17 @@ class _DashboardState extends State<Dashboard> {
               if ((_work.count(kind) ?? 0) > 0) kind,
           }
         : picked;
-    final star = settings.menuBarCompact && picked.isNotEmpty && inBar.isEmpty;
+    final allMentions = _work.mentions;
+    // Setting → Menu Bar → Mentions: @ N in the bar, like the counters
+    // (Compact: only above 0).
+    final mentionsInBar =
+        settings.menuBarMentions &&
+        (!settings.menuBarCompact || allMentions.isNotEmpty);
+    final star =
+        settings.menuBarCompact &&
+        (picked.isNotEmpty || settings.menuBarMentions) &&
+        inBar.isEmpty &&
+        !mentionsInBar;
     final entries = <MenuBarEntry>[
       if (picked.isNotEmpty)
         for (final kind in WorkKind.values)
@@ -475,7 +485,6 @@ class _DashboardState extends State<Dashboard> {
         ),
     ];
     final account = _work.login;
-    final allMentions = _work.mentions;
     final mentions = <MenuBarMention>[
       for (final mention in allMentions.take(10))
         (
@@ -492,7 +501,7 @@ class _DashboardState extends State<Dashboard> {
     ];
     final shown =
         '$account $entries $projects ${settings.menuBarSpacing} $star '
-        '$mentions ${allMentions.length}';
+        '$mentions ${allMentions.length} $mentionsInBar';
     if (shown == _menuBarShown) return;
     _menuBarShown = shown;
     updateMenuBar(
@@ -503,6 +512,9 @@ class _DashboardState extends State<Dashboard> {
       account: account,
       mentions: mentions,
       mentionCount: allMentions.length,
+      mentionsInBar: mentionsInBar,
+      mentionLightColor: WorkCounters.mentionColor(Brightness.light).toARGB32(),
+      mentionDarkColor: WorkCounters.mentionColor(Brightness.dark).toARGB32(),
     );
   }
 
@@ -529,12 +541,10 @@ class _DashboardState extends State<Dashboard> {
   int? _dockBadgeShown;
 
   /// The Dock icon's red number: new items not seen yet, of the kinds
-  /// Setting → Badge picks; gone at 0.
+  /// Setting → Notifications picks; gone at 0.
   void _syncDockBadge() {
-    final settings = widget.settings.value;
     var count = 0;
-    for (final kind
-        in settings.badgeOn ? settings.badge : const <NotifyKind>{}) {
+    for (final kind in widget.settings.value.badge) {
       count += switch (kind) {
         NotifyKind.mentions => _work.mentions.length,
         NotifyKind.newIssues => _seenUnassigned.unseen(
@@ -1013,15 +1023,23 @@ class _DashboardState extends State<Dashboard> {
                                   widget.github,
                                   Uri.https('github.com', '/$login'),
                                 ),
-                                trailing: (login) => WorkCounters(
-                                  work: _work,
-                                  onOpen: _openWork,
-                                  onOpenMention: _openMention,
-                                  onMarkAllMentionsRead: _markAllMentionsRead,
-                                  onOpenAllMentions: () => openGitHubLink(
-                                    context,
-                                    widget.github,
-                                    _mentionsUrl,
+                                // Setting → Menu Bar picks which show here
+                                // too (the menu bar's menu lists all).
+                                trailing: (login) => ListenableBuilder(
+                                  listenable: widget.settings,
+                                  builder: (context, _) => WorkCounters(
+                                    work: _work,
+                                    shown: widget.settings.value.menuBar,
+                                    showMentions:
+                                        widget.settings.value.menuBarMentions,
+                                    onOpen: _openWork,
+                                    onOpenMention: _openMention,
+                                    onMarkAllMentionsRead: _markAllMentionsRead,
+                                    onOpenAllMentions: () => openGitHubLink(
+                                      context,
+                                      widget.github,
+                                      _mentionsUrl,
+                                    ),
                                   ),
                                 ),
                               ),

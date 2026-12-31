@@ -134,7 +134,12 @@ class MainFlutterWindow: NSWindow {
           projects: arguments?["projects"] as? [[String: Any]] ?? [],
           account: arguments?["account"] as? String,
           mentions: arguments?["mentions"] as? [[String: Any]] ?? [],
-          mentionCount: arguments?["mentionCount"] as? Int ?? 0)
+          mentionCount: arguments?["mentionCount"] as? Int ?? 0,
+          mentionsInBar: arguments?["mentionsInBar"] as? Bool ?? false,
+          mentionColors: (
+            arguments?["mentionLightColor"] as? Int ?? 0,
+            arguments?["mentionDarkColor"] as? Int ?? 0
+          ))
         result(nil)
       // Settings → Theme also restyles the native title bar, like Sirius.
       // "system" clears the override so the window follows macOS again.
@@ -290,6 +295,9 @@ final class MenuBarController: NSObject {
   /// Unread @mentions shown (id, title, detail), of [mentionCount].
   private var mentions: [[String: Any]] = []
   private var mentionCount = 0
+  /// The @ as a counter entry (icon, colors, count) for the bar and the
+  /// menu's Mentions of Me row.
+  private var mentionEntry: [String: Any] = [:]
 
   /// Menu bar icon size (points), about the height of other apps' icons.
   private static let barIconSize: CGFloat = 15
@@ -318,14 +326,23 @@ final class MenuBarController: NSObject {
   func update(
     _ entries: [[String: Any]], spacing: Double, star: Bool = false,
     projects: [[String: Any]] = [], account: String? = nil,
-    mentions: [[String: Any]] = [], mentionCount: Int = 0
+    mentions: [[String: Any]] = [], mentionCount: Int = 0,
+    mentionsInBar: Bool = false, mentionColors: (Int, Int) = (0, 0)
   ) {
     self.entries = entries
     self.account = account
     self.projects = projects
     self.mentions = mentions
     self.mentionCount = mentionCount
-    let inBar = entries.filter { $0["inBar"] as? Bool == true }
+    // Setting → Menu Bar → Mentions: @ and the count after the counters.
+    mentionEntry = [
+      "id": "mentions", "title": "Mentions", "count": mentionCount,
+      "unseen": mentionCount > 0,
+      "lightColor": mentionColors.0, "darkColor": mentionColors.1,
+    ]
+    let inBar =
+      entries.filter { $0["inBar"] as? Bool == true }
+      + (mentionsInBar ? [mentionEntry] : [])
     guard !inBar.isEmpty || star else {
       if let item = statusItem { NSStatusBar.system.removeStatusItem(item) }
       statusItem = nil
@@ -464,6 +481,12 @@ final class MenuBarController: NSObject {
         )?.withSymbolConfiguration(config) ?? NSImage()
     case "actionPrs":
       base = Self.pullRequestIcon(color: color, size: size - 0.5)
+    case "mentions":
+      let config = NSImage.SymbolConfiguration(pointSize: size - 1, weight: .bold)
+        .applying(NSImage.SymbolConfiguration(paletteColors: [color]))
+      base =
+        NSImage(systemSymbolName: "at", accessibilityDescription: "Mentions")?
+        .withSymbolConfiguration(config) ?? NSImage()
     default:
       base = Self.pullRequestIcon(color: color, size: size - 0.5, created: true)
     }
@@ -602,7 +625,7 @@ final class MenuBarController: NSObject {
     menu.addItem(show)
     menu.addItem(.separator())
     // Whose counters these are, like the Projects header below.
-    if let account, !entries.isEmpty {
+    if let account {
       menu.addItem(Self.sectionHeader(account))
     }
     for entry in entries {
@@ -611,6 +634,14 @@ final class MenuBarController: NSObject {
         action: #selector(open(_:)))
       item.representedObject = entry["id"]
       item.image = icon(entry, size: 13)
+      menu.addItem(item)
+    }
+    // Always, 0 too, like the counters: opens GitHub's mentions.
+    if account != nil {
+      let item = countedItem(
+        title: "Mentions of Me", count: "\(mentionCount)", action: #selector(open(_:)))
+      item.representedObject = "mentions:all"
+      item.image = icon(mentionEntry, size: 13)
       menu.addItem(item)
     }
     addMentions(to: menu)

@@ -76,15 +76,28 @@ void main() {
   test('settings saved before Mentions existed turn them on', () {
     final old = ViewSettings.fromJson({
       'notify': ['assignedIssues'],
+      // The old separate Badge setting: ignored, the badge follows notify.
       'badge': <String>[],
+      'badgeOn': false,
     });
     expect(old.notify, {NotifyKind.assignedIssues, NotifyKind.mentions});
-    expect(old.badge, {NotifyKind.mentions});
+    expect(old.badge, {NotifyKind.assignedIssues, NotifyKind.mentions});
     expect(old.teamMentions, isFalse);
-    final off = ViewSettings.fromJson(
-      old.copyWith(notify: {}, badge: {}).toJson(),
-    );
+    final off = ViewSettings.fromJson(old.copyWith(notify: {}).toJson());
     expect(off.notify, isEmpty);
     expect(off.badge, isEmpty);
+    // The main switch off: no badge either.
+    expect(old.copyWith(notificationsOn: false).badge, isEmpty);
+  });
+
+  test('Menu Bar: Mentions on and My PRs off by default; saved', () {
+    expect(ViewSettings.fromJson(const {}).menuBarMentions, isTrue);
+    expect(const ViewSettings().menuBar, {
+      WorkKind.assignedIssues,
+      WorkKind.actionPrs,
+    });
+    final off = const ViewSettings().copyWith(menuBarMentions: false);
+    expect(ViewSettings.fromJson(off.toJson()).menuBarMentions, isFalse);
+    expect(off, isNot(const ViewSettings()));
   });
 }

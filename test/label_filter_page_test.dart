@@ -27,6 +27,7 @@ void main() {
       issue(3, []),
     ]).issues;
     final changes = <Set<String>?>[];
+    final opened = <String>[];
 
     await tester.pumpWidget(
       MaterialApp(
@@ -39,6 +40,7 @@ void main() {
                 issues: issues,
                 selected: null,
                 onChanged: changes.add,
+                onOpenTag: opened.add,
               ),
               child: const Text('open'),
             ),
@@ -81,6 +83,14 @@ void main() {
       ),
     );
     expect(count.right, lessThanOrEqualTo(320));
+
+    // Each row's ↗ opens that tag on GitHub; its checkbox stays as is.
+    final openBug = find.byKey(const ValueKey('open-tag-bug'));
+    expect(tester.getRect(openBug).right, lessThanOrEqualTo(320));
+    await tester.tap(openBug);
+    await tester.pump();
+    expect(opened, ['bug']);
+    expect(allState(), isTrue);
 
     // Changes are a draft until ✓; nothing is reported yet.
     await tester.tap(find.byKey(const ValueKey('label-all')));

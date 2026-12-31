@@ -77,6 +77,9 @@ void main() {
     expect(defaults.teamsFor(TeamRole.qa), ['perfect-corp/qa']);
     // Menu bar: the first two work counters.
     expect(defaults.menuBar, {WorkKind.assignedIssues, WorkKind.actionPrs});
+    // Chart Counts: on.
+    expect(defaults.showCounts, isTrue);
+    expect(ViewSettings.fromJson(const {}).showCounts, isTrue);
     // Notifications: on, for the personal red dots only.
     expect(defaults.notificationsOn, isTrue);
     expect(defaults.notify, {
@@ -93,7 +96,7 @@ void main() {
     final chosen = const ViewSettings(
       refreshMinutes: 0,
       cardHeight: 300,
-      showCounts: true,
+      showCounts: false,
       themeMode: ThemeMode.dark,
       menuBar: {WorkKind.createdPrs},
       menuBarSpacing: 12,

@@ -134,6 +134,8 @@ typedef MenuBarEntry = ({
 /// menu under the counters. [account]: the signed-in login, the counters'
 /// header in the menu. [mentions]: the unread @mentions shown (up to 10),
 /// of [mentionCount] in all; a Mentions section only while there are some.
+/// [mentionsInBar]: an @ and [mentionCount] in the bar too, after the
+/// counters, in [mentionLightColor] / [mentionDarkColor] (ARGB).
 Future<void> updateMenuBar(
   List<MenuBarEntry> entries, {
   double spacing = 6,
@@ -142,6 +144,9 @@ Future<void> updateMenuBar(
   String? account,
   List<MenuBarMention> mentions = const [],
   int mentionCount = 0,
+  bool mentionsInBar = false,
+  int mentionLightColor = 0,
+  int mentionDarkColor = 0,
 }) async {
   try {
     await _channel.invokeMethod('setMenuBar', {
@@ -149,6 +154,9 @@ Future<void> updateMenuBar(
       'star': star,
       'account': account,
       'mentionCount': mentionCount,
+      'mentionsInBar': mentionsInBar,
+      'mentionLightColor': mentionLightColor,
+      'mentionDarkColor': mentionDarkColor,
       'mentions': [
         for (final mention in mentions)
           {'id': mention.id, 'title': mention.title, 'detail': mention.detail},

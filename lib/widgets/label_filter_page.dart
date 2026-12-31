@@ -26,6 +26,7 @@ void openTagList(
   AddTagWatch? onAddWatch,
   RemoveTagWatch? onRemoveWatch,
   Set<String> carded = const {},
+  ValueChanged<String>? onOpenTag,
 }) {
   Navigator.of(context).push<void>(
     MaterialPageRoute(
@@ -38,6 +39,7 @@ void openTagList(
         onAddWatch: onAddWatch,
         onRemoveWatch: onRemoveWatch,
         carded: carded,
+        onOpenTag: onOpenTag,
       ),
     ),
   );
@@ -93,6 +95,7 @@ class LabelFilterPage extends StatefulWidget {
     this.onAddWatch,
     this.onRemoveWatch,
     this.carded = const {},
+    this.onOpenTag,
   });
 
   final String repository;
@@ -109,6 +112,10 @@ class LabelFilterPage extends StatefulWidget {
   /// Tags that already have a card of their own on this repo (besides the
   /// one whose list this is); their button shows ✓ Card instead.
   final Set<String> carded;
+
+  /// Enables each row's ↗ button: that tag's issues on GitHub (`''`: No
+  /// labels), the ones its count counts.
+  final ValueChanged<String>? onOpenTag;
 
   /// When given, the page shows how many of these issues the tags keep.
   final List<GitHubIssue>? issues;
@@ -345,6 +352,16 @@ class _LabelFilterPageState extends State<LabelFilterPage> {
       secondary: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (widget.onOpenTag case final onOpenTag?)
+            IconButton(
+              key: ValueKey('open-tag-$label'),
+              tooltip: 'Open on GitHub',
+              icon: const Icon(Icons.open_in_new, size: 15),
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+              padding: EdgeInsets.zero,
+              onPressed: () => onOpenTag(label),
+            ),
           if (widget.onAddWatch != null) ...[
             _CardButton(
               key: ValueKey('add-card-$label'),

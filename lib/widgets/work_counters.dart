@@ -8,13 +8,15 @@ import '../my_work.dart';
 /// red dot off the icon's top-right while it has new items. Tapping one opens its items
 /// on GitHub and clears the dot.
 ///
-/// After them, only while there are unread @mentions: an @ and how many;
-/// it opens their list, and opening one marks it read.
+/// After them, always: an @ and how many unread @mentions (red dot while
+/// there are some); it opens their list, and opening one marks it read.
 class WorkCounters extends StatelessWidget {
   const WorkCounters({
     super.key,
     required this.work,
     required this.onOpen,
+    this.shown = const {...WorkKind.values},
+    this.showMentions = true,
     this.onOpenMention,
     this.onMarkAllMentionsRead,
     this.onOpenAllMentions,
@@ -22,6 +24,12 @@ class WorkCounters extends StatelessWidget {
 
   final MyWork work;
   final ValueChanged<WorkKind> onOpen;
+
+  /// Which counters show (Setting → Menu Bar, the menu bar item alike).
+  final Set<WorkKind> shown;
+
+  /// Whether the @ shows (Setting → Menu Bar → Mentions).
+  final bool showMentions;
   final ValueChanged<Mention>? onOpenMention;
   final VoidCallback? onMarkAllMentionsRead;
 
@@ -56,18 +64,20 @@ class WorkCounters extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           for (final kind in WorkKind.values)
-            _Counter(
-              key: ValueKey('work-${kind.name}'),
-              kind: kind,
-              count: work.count(kind),
-              unseen: work.hasNew(kind),
-              color: colorOf(kind, brightness),
-              onTap: () => onOpen(kind),
-            ),
-          if (work.mentions case final mentions when mentions.isNotEmpty)
+            if (shown.contains(kind))
+              _Counter(
+                key: ValueKey('work-${kind.name}'),
+                kind: kind,
+                count: work.count(kind),
+                unseen: work.hasNew(kind),
+                color: colorOf(kind, brightness),
+                onTap: () => onOpen(kind),
+              ),
+          if (showMentions)
             _MentionsCounter(
               key: const ValueKey('work-mentions'),
-              mentions: mentions,
+              mentions: work.mentions,
+              loaded: work.mentionsLoaded,
               color: mentionColor(brightness),
               onOpen: (mention) => onOpenMention?.call(mention),
               onMarkAllRead: () => onMarkAllMentionsRead?.call(),
@@ -166,12 +176,13 @@ class _Counter extends StatelessWidget {
   }
 }
 
-/// The @ counter: unread mentions (always new, so always the red dot);
+/// The @ counter: unread mentions, 0 too (the red dot while there are some);
 /// a click lists them, newest first.
 class _MentionsCounter extends StatefulWidget {
   const _MentionsCounter({
     super.key,
     required this.mentions,
+    required this.loaded,
     required this.color,
     required this.onOpen,
     required this.onMarkAllRead,
@@ -179,6 +190,9 @@ class _MentionsCounter extends StatefulWidget {
   });
 
   final List<Mention> mentions;
+
+  /// False until the notifications are read: – instead of a count.
+  final bool loaded;
   final Color color;
   final ValueChanged<Mention> onOpen;
   final VoidCallback onMarkAllRead;
@@ -236,42 +250,55 @@ class _MentionsCounterState extends State<_MentionsCounter> {
         padding: WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: 8)),
       ),
       menuChildren: [
-        SizedBox(
-          key: const ValueKey('mentions-list'),
-          width: width,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: listHeight),
-            child: Scrollbar(
-              controller: _scroll,
-              child: SingleChildScrollView(
+        if (mentions.isEmpty)
+          SizedBox(
+            width: width,
+            child: MenuItemButton(
+              key: const ValueKey('mentions-none'),
+              leadingIcon: const Icon(Icons.done, size: 16),
+              child: Text(
+                widget.loaded ? 'No unread mentions' : 'Loading mentions…',
+              ),
+            ),
+          )
+        else
+          SizedBox(
+            key: const ValueKey('mentions-list'),
+            width: width,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: listHeight),
+              child: Scrollbar(
                 controller: _scroll,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final mention in mentions)
-                      MenuItemButton(
-                        key: ValueKey('mention-${mention.id}'),
-                        style: MenuItemButton.styleFrom(padding: padding),
-                        onPressed: () => widget.onOpen(mention),
-                        child: _MentionRow(
-                          mention: mention,
-                          color: color,
-                          width: width - padding.horizontal,
+                child: SingleChildScrollView(
+                  controller: _scroll,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final mention in mentions)
+                        MenuItemButton(
+                          key: ValueKey('mention-${mention.id}'),
+                          style: MenuItemButton.styleFrom(padding: padding),
+                          onPressed: () => widget.onOpen(mention),
+                          child: _MentionRow(
+                            mention: mention,
+                            color: color,
+                            width: width - padding.horizontal,
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
         const Divider(height: 8),
-        MenuItemButton(
-          key: const ValueKey('mentions-mark-all-read'),
-          leadingIcon: const Icon(Icons.done_all, size: 16),
-          onPressed: widget.onMarkAllRead,
-          child: const Text('Mark All as Read'),
-        ),
+        if (mentions.isNotEmpty)
+          MenuItemButton(
+            key: const ValueKey('mentions-mark-all-read'),
+            leadingIcon: const Icon(Icons.done_all, size: 16),
+            onPressed: widget.onMarkAllRead,
+            child: const Text('Mark All as Read'),
+          ),
         MenuItemButton(
           key: const ValueKey('mentions-open-all'),
           leadingIcon: const Icon(Icons.open_in_new, size: 16),
@@ -283,7 +310,9 @@ class _MentionsCounterState extends State<_MentionsCounter> {
         message: 'Mentions',
         excludeFromSemantics: true,
         child: Semantics(
-          label: 'Mentions: ${mentions.length}, new',
+          label:
+              'Mentions: ${widget.loaded ? mentions.length : 'loading'}'
+              '${mentions.isNotEmpty ? ', new' : ''}',
           button: true,
           excludeSemantics: true,
           child: InkWell(
@@ -304,30 +333,33 @@ class _MentionsCounterState extends State<_MentionsCounter> {
                           size: iconSize,
                           color: color,
                         ),
-                        Positioned(
-                          right: -3,
-                          top: -2.5,
-                          child: Container(
-                            width: 5,
-                            height: 5,
-                            decoration: const BoxDecoration(
-                              color: Color(0xffff3b30),
-                              shape: BoxShape.circle,
+                        // Red dot only while some are unread.
+                        if (mentions.isNotEmpty)
+                          Positioned(
+                            key: const ValueKey('work-mentions-dot'),
+                            right: -3,
+                            top: -2.5,
+                            child: Container(
+                              width: 5,
+                              height: 5,
+                              decoration: const BoxDecoration(
+                                color: Color(0xffff3b30),
+                                shape: BoxShape.circle,
+                              ),
                             ),
                           ),
-                        ),
                       ],
                     ),
                   ),
                   const SizedBox(width: 3),
                   Text(
-                    '${mentions.length}',
+                    widget.loaded ? '${mentions.length}' : '–',
                     maxLines: 1,
                     softWrap: false,
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w500,
-                      color: scheme.onSurface,
+                      color: widget.loaded ? null : scheme.onSurfaceVariant,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),

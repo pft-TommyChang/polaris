@@ -75,6 +75,11 @@ class MyWork extends ChangeNotifier {
   ];
   var _mentions = <Mention>[];
 
+  /// Whether the notifications have been read for the current account
+  /// (until then the @ counter shows –).
+  bool get mentionsLoaded => _mentionsLoaded;
+  bool _mentionsLoaded = false;
+
   /// Setting → Notifications → Team Mentions.
   bool get teamMentions => _teamMentions;
   bool _teamMentions = false;
@@ -138,6 +143,7 @@ class MyWork extends ChangeNotifier {
       _results.clear();
       _reported.clear();
       _mentions = [];
+      _mentionsLoaded = false;
       _dismissed.clear();
       _notify();
     }
@@ -237,6 +243,7 @@ class MyWork extends ChangeNotifier {
       mention.comment = _comments[mention._key];
     }
     _mentions = next;
+    _mentionsLoaded = true;
     _notify();
 
     // A handful at a time is plenty; the rest show without a preview.

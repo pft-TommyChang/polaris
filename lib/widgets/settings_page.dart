@@ -245,7 +245,8 @@ class _SettingsPageState extends State<SettingsPage> {
   );
 
   /// Setting → Notifications, one section: the main switch, one switch per
-  /// red dot (personal ones, then repo ones), and Send Test.
+  /// red dot (personal ones, then repo ones; each posts a notification and
+  /// counts in the Dock badge), Send Test and Show Test Badge.
   SettingsSection _notificationSection(
     BuildContext context,
     ViewSettings value,
@@ -276,7 +277,11 @@ class _SettingsPageState extends State<SettingsPage> {
         SettingsTile.switchTile(
           key: const ValueKey('setting-notifications'),
           leading: const Icon(Icons.notifications_outlined),
-          title: titled('Notifications', 'Notify me when a red dot lights up'),
+          title: titled(
+            'Notifications',
+            'Notify me and count it on the Dock icon when a red dot '
+                'lights up',
+          ),
           initialValue: value.notificationsOn,
           onToggle: (on) => _update(value.copyWith(notificationsOn: on)),
         ),
@@ -310,54 +315,6 @@ class _SettingsPageState extends State<SettingsPage> {
               : null,
           onPressed: _testing ? null : (_) => _sendTestNotification(),
         ),
-      ],
-    );
-  }
-
-  /// Setting → Badge: which new items the Dock icon's red number counts.
-  SettingsSection _badgeSection(BuildContext context, ViewSettings value) {
-    SettingsTile kindTile(NotifyKind kind) => SettingsTile.switchTile(
-      key: ValueKey('setting-badge-${kind.name}'),
-      enabled: value.badgeOn,
-      leading: _kindIcon(context, kind),
-      title: _titled(
-        context,
-        kind.title,
-        kind == NotifyKind.mentions
-            ? 'Personal · Unread mentions'
-            : kind.personal
-            ? 'Personal · New ones I haven\'t opened yet'
-            : 'Repo · New unassigned issues since I last opened the '
-                  'card\'s red badge',
-      ),
-      initialValue: value.badge.contains(kind),
-      onToggle: (on) => _update(
-        value.copyWith(
-          badge: {
-            for (final other in NotifyKind.values)
-              if (other == kind ? on : value.badge.contains(other)) other,
-          },
-        ),
-      ),
-    );
-    return SettingsSection(
-      title: const Text('Badge'),
-      tiles: [
-        SettingsTile.switchTile(
-          key: const ValueKey('setting-badge'),
-          leading: const Icon(Icons.looks_one_outlined),
-          title: _titled(
-            context,
-            'Badge',
-            'A red number on the Dock icon for new items',
-          ),
-          initialValue: value.badgeOn,
-          onToggle: (on) => _update(value.copyWith(badgeOn: on)),
-        ),
-        for (final kind in NotifyKind.values)
-          if (kind.personal) kindTile(kind),
-        for (final kind in NotifyKind.values)
-          if (!kind.personal) kindTile(kind),
         // Like Send Test Notification: works whatever the switches say.
         SettingsTile(
           key: const ValueKey('setting-badge-test'),
@@ -570,6 +527,28 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ),
           SettingsTile.switchTile(
+            key: const ValueKey('setting-menu-bar-mentions'),
+            leading: Icon(
+              Icons.alternate_email,
+              size: 18,
+              color: WorkCounters.mentionColor(Theme.of(context).brightness),
+            ),
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Mentions'),
+                Text(
+                  'Unread @mentions of me',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+            initialValue: value.menuBarMentions,
+            onToggle: (show) => _update(value.copyWith(menuBarMentions: show)),
+          ),
+          SettingsTile.switchTile(
             key: const ValueKey('setting-menu-bar-compact'),
             leading: const Icon(Icons.compress),
             // Detail inside the title, like the counters above.
@@ -675,7 +654,6 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       ),
       _notificationSection(context, value),
-      _badgeSection(context, value),
       SettingsSection(
         title: const Text('About'),
         tiles: [

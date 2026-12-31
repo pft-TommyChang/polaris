@@ -386,6 +386,19 @@ class IssueCard extends StatelessWidget {
                     onAddWatch: onAddWatch,
                     onRemoveWatch: onRemoveWatch,
                     carded: cardedTags,
+                    // Just that tag, with the statuses and role its count
+                    // uses (not the card's own tag filter).
+                    onOpenTag: (label) => onOpenGitHub(
+                      withAssigneesQuery(
+                        withLabelQuery(
+                          IssueWatch(
+                            repository,
+                          ).urlWithoutStatuses(hiddenInRepo),
+                          {label},
+                        ),
+                        rolePeople,
+                      ),
+                    ),
                   ),
                 },
                 child: SizedBox(

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../github_issues.dart';
+import 'github_link.dart';
 import 'label_filter_page.dart';
 
 class WatchEditor extends StatefulWidget {
@@ -81,6 +82,11 @@ class _WatchEditorState extends State<WatchEditor> {
             _labels = labels;
             _saveError = null;
           }),
+          onOpenTag: (label) => openGitHubLink(
+            context,
+            widget.github,
+            withLabelQuery(IssueWatch(repository).url, {label}),
+          ),
         ),
       ),
     );

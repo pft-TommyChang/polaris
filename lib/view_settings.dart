@@ -32,18 +32,17 @@ class ViewSettings {
   const ViewSettings({
     this.refreshMinutes = defaultRefreshMinutes,
     this.cardHeight = defaultCardHeight,
-    this.showCounts = false,
+    this.showCounts = true,
     this.themeMode = ThemeMode.system,
     this.teams = const {},
     this.role,
     this.menuBar = defaultMenuBar,
     this.menuBarSpacing = defaultMenuBarSpacing,
     this.menuBarCompact = true,
+    this.menuBarMentions = true,
     this.alwaysOnTop = false,
     this.notificationsOn = true,
     this.notify = defaultNotify,
-    this.badgeOn = true,
-    this.badge = defaultBadge,
     this.teamMentions = false,
     this.autoUpdate = true,
     this.skippedVersion,
@@ -58,7 +57,7 @@ class ViewSettings {
       final num height => height.toDouble().clamp(minCardHeight, maxCardHeight),
       _ => defaultCardHeight,
     },
-    showCounts: json['showCounts'] == true,
+    showCounts: json['showCounts'] != false,
     themeMode: ThemeMode.values.asNameMap()[json['theme']] ?? ThemeMode.system,
     teams: {for (final role in TeamRole.values) role: ?_savedTeams(json, role)},
     role: TeamRole.values.asNameMap()[json['role']],
@@ -73,6 +72,7 @@ class ViewSettings {
       _ => defaultMenuBarSpacing,
     },
     menuBarCompact: json['menuBarCompact'] != false,
+    menuBarMentions: json['menuBarMentions'] != false,
     alwaysOnTop: json['alwaysOnTop'] == true,
     notificationsOn: json['notificationsOn'] != false,
     notify: switch (json['notify']) {
@@ -82,14 +82,6 @@ class ViewSettings {
         if (!json.containsKey('teamMentions')) NotifyKind.mentions,
       },
       _ => defaultNotify,
-    },
-    badgeOn: json['badgeOn'] != false,
-    badge: switch (json['badge']) {
-      final List<dynamic> names => {
-        for (final name in names) ?NotifyKind.values.asNameMap()[name],
-        if (!json.containsKey('teamMentions')) NotifyKind.mentions,
-      },
-      _ => defaultBadge,
     },
     teamMentions: json['teamMentions'] == true,
     autoUpdate: json['autoUpdate'] != false,
@@ -150,8 +142,9 @@ class ViewSettings {
   /// this role's teams; null shows everyone (All).
   final TeamRole? role;
 
-  /// Work counters shown in the macOS menu bar (Setting → Menu Bar); none
-  /// hides Polaris' menu bar item.
+  /// Work counters shown in the toolbar and the macOS menu bar (Setting →
+  /// Menu Bar; the menu bar's menu lists all of them); none hides Polaris'
+  /// menu bar item.
   final Set<WorkKind> menuBar;
 
   static const defaultMenuBar = {WorkKind.assignedIssues, WorkKind.actionPrs};
@@ -166,16 +159,21 @@ class ViewSettings {
   /// counters only those above 0, and Polaris' star when they're all 0.
   final bool menuBarCompact;
 
+  /// Setting → Menu Bar → Mentions (the default): an @ and the unread
+  /// mentions' count in the toolbar and the menu bar, like the counters
+  /// (Compact, menu bar only: above 0).
+  final bool menuBarMentions;
+
   /// The window floats above other apps' windows (Setting, a card's
   /// right-click menu, or the menu bar item's menu).
   final bool alwaysOnTop;
 
-  /// Setting → Notifications' main switch: off, nothing posts (Send Test
-  /// still does).
+  /// Setting → Notifications' main switch: off, nothing posts and the Dock
+  /// icon has no red number (Send Test and Show Test Badge still work).
   final bool notificationsOn;
 
-  /// Which red dots post a notification (Setting → Notifications), when
-  /// [notificationsOn].
+  /// Which red dots post a notification and count in the Dock icon's red
+  /// number (Setting → Notifications), when [notificationsOn].
   final Set<NotifyKind> notify;
 
   /// The personal ones (see [NotifyKind.defaults]).
@@ -185,19 +183,9 @@ class ViewSettings {
     NotifyKind.mentions,
   };
 
-  /// Setting → Badge's main switch: off, the Dock icon has no red number.
-  final bool badgeOn;
-
-  /// What the Dock icon's red number counts (Setting → Badge), when
-  /// [badgeOn]: new items not seen yet, of these kinds; none, no badge.
-  final Set<NotifyKind> badge;
-
-  /// The personal ones; a repo's unassigned issues are a team's backlog.
-  static const defaultBadge = {
-    NotifyKind.assignedIssues,
-    NotifyKind.actionPrs,
-    NotifyKind.mentions,
-  };
+  /// What the Dock icon's red number counts: new items not seen yet, of
+  /// the kinds that notify; none (or notifications off), no badge.
+  Set<NotifyKind> get badge => notificationsOn ? notify : const {};
 
   /// Setting → Notifications → Team Mentions: an @org/team I'm in counts
   /// as a mention too. Off by default: those @ a whole team at once.
@@ -241,11 +229,10 @@ class ViewSettings {
     Set<WorkKind>? menuBar,
     double? menuBarSpacing,
     bool? menuBarCompact,
+    bool? menuBarMentions,
     bool? alwaysOnTop,
     bool? notificationsOn,
     Set<NotifyKind>? notify,
-    bool? badgeOn,
-    Set<NotifyKind>? badge,
     bool? teamMentions,
     bool? autoUpdate,
     String? Function()? skippedVersion,
@@ -259,11 +246,10 @@ class ViewSettings {
     menuBar: menuBar ?? this.menuBar,
     menuBarSpacing: menuBarSpacing ?? this.menuBarSpacing,
     menuBarCompact: menuBarCompact ?? this.menuBarCompact,
+    menuBarMentions: menuBarMentions ?? this.menuBarMentions,
     alwaysOnTop: alwaysOnTop ?? this.alwaysOnTop,
     notificationsOn: notificationsOn ?? this.notificationsOn,
     notify: notify ?? this.notify,
-    badgeOn: badgeOn ?? this.badgeOn,
-    badge: badge ?? this.badge,
     teamMentions: teamMentions ?? this.teamMentions,
     autoUpdate: autoUpdate ?? this.autoUpdate,
     skippedVersion: skippedVersion == null
@@ -297,16 +283,12 @@ class ViewSettings {
     ],
     'menuBarSpacing': menuBarSpacing,
     'menuBarCompact': menuBarCompact,
+    'menuBarMentions': menuBarMentions,
     'alwaysOnTop': alwaysOnTop,
     'notificationsOn': notificationsOn,
     'notify': [
       for (final kind in NotifyKind.values)
         if (notify.contains(kind)) kind.name,
-    ],
-    'badgeOn': badgeOn,
-    'badge': [
-      for (final kind in NotifyKind.values)
-        if (badge.contains(kind)) kind.name,
     ],
     'teamMentions': teamMentions,
     'autoUpdate': autoUpdate,
@@ -325,11 +307,10 @@ class ViewSettings {
       setEquals(other.menuBar, menuBar) &&
       other.menuBarSpacing == menuBarSpacing &&
       other.menuBarCompact == menuBarCompact &&
+      other.menuBarMentions == menuBarMentions &&
       other.alwaysOnTop == alwaysOnTop &&
       other.notificationsOn == notificationsOn &&
       setEquals(other.notify, notify) &&
-      other.badgeOn == badgeOn &&
-      setEquals(other.badge, badge) &&
       other.teamMentions == teamMentions &&
       other.autoUpdate == autoUpdate &&
       other.skippedVersion == skippedVersion;
@@ -352,11 +333,10 @@ class ViewSettings {
     Object.hashAllUnordered(menuBar),
     menuBarSpacing,
     menuBarCompact,
+    menuBarMentions,
     alwaysOnTop,
     notificationsOn,
     Object.hashAllUnordered(notify),
-    badgeOn,
-    Object.hashAllUnordered(badge),
     teamMentions,
     autoUpdate,
     skippedVersion,

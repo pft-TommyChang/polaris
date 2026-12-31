@@ -419,7 +419,13 @@ void main() {
       });
     final store = _MemoryStore();
     await tester.pumpWidget(
-      PolarisApp(monitor: monitor, github: github, store: store),
+      PolarisApp(
+        monitor: monitor,
+        github: github,
+        store: store,
+        // All three shown (My PRs is off by default).
+        settings: const ViewSettings(menuBar: {...WorkKind.values}),
+      ),
     );
     await tester.pumpAndSettle();
     expect(
@@ -489,7 +495,8 @@ void main() {
   });
 
   testWidgets(
-    'Dock badge counts new items of the kinds Setting -> Badge picks',
+    'Dock badge counts new items of the kinds Setting -> Notifications '
+    'picks',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(420, 1600));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -553,11 +560,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(badge, 1);
 
-      // Setting → Badge: New Issues on (+1), Action Required off (-1).
+      // Setting → Notifications: New Issues on (+1), Action Required off
+      // (-1); one switch for its notification and its badge.
       await tester.tap(find.byIcon(Icons.settings));
       await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('setting-badge')), findsNothing);
       Future<void> toggle(NotifyKind kind) async {
-        final tile = find.byKey(ValueKey('setting-badge-${kind.name}'));
+        final tile = find.byKey(ValueKey('setting-notify-${kind.name}'));
         await tester.scrollUntilVisible(
           tile,
           200,
@@ -579,7 +588,7 @@ void main() {
       await toggle(NotifyKind.newIssues);
       expect(badge, 2);
       await toggle(NotifyKind.actionPrs);
-      expect(store.viewSettings?.badge, {
+      expect(store.viewSettings?.notify, {
         NotifyKind.assignedIssues,
         NotifyKind.mentions,
         NotifyKind.newIssues,
@@ -587,7 +596,7 @@ void main() {
       expect(badge, 1);
 
       // The main switch off: no badge; on again: back.
-      final main = find.byKey(const ValueKey('setting-badge'));
+      final main = find.byKey(const ValueKey('setting-notifications'));
       Future<void> toggleMain() async {
         await tester.ensureVisible(main);
         await tester.pumpAndSettle();
@@ -613,13 +622,16 @@ void main() {
             ),
           )
           .dx;
-      final left = textLeft('setting-badge', 'Badge');
-      expect(textLeft('setting-badge-assignedIssues', 'Assigned Issues'), left);
-      expect(textLeft('setting-badge-actionPrs', 'Action Required'), left);
-      expect(textLeft('setting-badge-newIssues', 'New Issues'), left);
+      final left = textLeft('setting-notifications', 'Notifications');
+      expect(
+        textLeft('setting-notify-assignedIssues', 'Assigned Issues'),
+        left,
+      );
+      expect(textLeft('setting-notify-actionPrs', 'Action Required'), left);
+      expect(textLeft('setting-notify-newIssues', 'New Issues'), left);
 
       await toggleMain();
-      expect(store.viewSettings?.badgeOn, isFalse);
+      expect(store.viewSettings?.notificationsOn, isFalse);
       expect(badge, 0);
       await toggleMain();
       expect(badge, 1);
@@ -891,7 +903,13 @@ void main() {
       openIssues: (_) async => const IssueSnapshot([]),
     );
     await tester.pumpWidget(
-      PolarisApp(monitor: monitor, github: github, store: _MemoryStore()),
+      PolarisApp(
+        monitor: monitor,
+        github: github,
+        store: _MemoryStore(),
+        // Setting → Menu Bar → Mentions on (off by default), Compact.
+        settings: const ViewSettings(menuBarMentions: true),
+      ),
     );
     await tester.pumpAndSettle();
 
@@ -899,8 +917,9 @@ void main() {
       for (final mention in sent!['mentions'] as List)
         mention as Map<Object?, Object?>,
     ];
-    // Newest first, ten of the twelve.
+    // Newest first, ten of the twelve; @ 12 in the bar too.
     expect(sent!['mentionCount'], 12);
+    expect(sent!['mentionsInBar'], isTrue);
     expect(mentions(), hasLength(10));
     expect(mentions().first, {
       'id': '12',
@@ -928,11 +947,12 @@ void main() {
     await pick('mentions:all');
     expect(github.openedUrls.last.path, '/notifications');
 
-    // Mark All as Read: the section goes away.
+    // Mark All as Read: the section goes away; Compact: so does the @.
     await pick('mentions:read');
     expect(github.readThreads, hasLength(12));
     expect(sent!['mentionCount'], 0);
     expect(mentions(), isEmpty);
+    expect(sent!['mentionsInBar'], isFalse);
   });
 
   testWidgets('@ counter: only while mentions are unread; opening one reads '
@@ -1006,7 +1026,7 @@ void main() {
     expect(find.text('Thread 3'), findsNothing);
     expect(find.textContaining('@someone'), findsOneWidget);
 
-    // Opened: at its comment, read on GitHub, and the @ goes away.
+    // Opened: at its comment, read on GitHub; the @ stays at 0, no dot.
     await tester.tap(find.byKey(const ValueKey('mention-1')));
     await tester.pumpAndSettle();
     expect(
@@ -1014,8 +1034,18 @@ void main() {
       Uri.parse('https://github.com/example/first/issues/1#issuecomment-1'),
     );
     expect(github.readThreads, ['1']);
-    expect(counter, findsNothing);
+    expect(
+      find.descendant(of: counter, matching: find.text('0')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('work-mentions-dot')), findsNothing);
     expect(badge, 0);
+    await tester.tap(counter);
+    await tester.pumpAndSettle();
+    expect(find.text('No unread mentions'), findsOneWidget);
+    expect(find.byKey(const ValueKey('mentions-mark-all-read')), findsNothing);
+    await tester.tapAt(const Offset(5, 400));
+    await tester.pumpAndSettle();
 
     // A new mention arrives: a notification. A later comment in a
     // mentioned thread that doesn't @ me lists quietly.
@@ -1098,6 +1128,61 @@ void main() {
     );
     expect(find.byKey(const ValueKey('mention-1')).hitTestable(), findsOne);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Setting → Menu Bar picks the toolbar counters too', (
+    tester,
+  ) async {
+    final settings = ValueNotifier(const ViewSettings());
+    await tester.pumpWidget(
+      PolarisApp(
+        monitor: IssueMonitor(
+          watches: const [IssueWatch.tagged('example/first')],
+          openIssues: (_) async => const IssueSnapshot([]),
+        ),
+        github: _GitHubFixture(),
+        store: _MemoryStore(),
+        settings: settings.value,
+      ),
+    );
+    await tester.pumpAndSettle();
+    Finder shown(String id) => find.byKey(ValueKey('work-$id'));
+    // By default: Assigned Issues, Action Required and @; not My PRs.
+    expect(shown('assignedIssues'), findsOneWidget);
+    expect(shown('actionPrs'), findsOneWidget);
+    expect(shown('createdPrs'), findsNothing);
+    expect(shown('mentions'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.settings));
+    await tester.pumpAndSettle();
+    Future<void> toggle(String key) async {
+      final tile = find.byKey(ValueKey(key));
+      await tester.scrollUntilVisible(
+        tile,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: tile,
+          matching: find.byWidgetPredicate(
+            (widget) => widget is Switch || widget is CupertinoSwitch,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await toggle('setting-menu-bar-createdPrs');
+    await toggle('setting-menu-bar-mentions');
+    await toggle('setting-menu-bar-assignedIssues');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(shown('assignedIssues'), findsNothing);
+    expect(shown('actionPrs'), findsOneWidget);
+    expect(shown('createdPrs'), findsOneWidget);
+    expect(shown('mentions'), findsNothing);
   });
 
   testWidgets('the login shows in full or not at all', (tester) async {
@@ -1268,6 +1353,8 @@ void main() {
           monitor: monitor,
           github: _GitHubFixture(),
           store: _MemoryStore(),
+          // Only the labels' totals as text, not the bars' counts.
+          settings: const ViewSettings(showCounts: false),
         ),
       );
       await tester.pumpAndSettle();
@@ -1456,8 +1543,9 @@ void main() {
         const IssueWatch.tagged('example/first', {'iOS'}),
       ],
     );
+    final github = _GitHubFixture();
     await tester.pumpWidget(
-      PolarisApp(monitor: monitor, github: _GitHubFixture(), store: store),
+      PolarisApp(monitor: monitor, github: github, store: store),
     );
     await tester.pumpAndSettle();
 
@@ -1471,6 +1559,19 @@ void main() {
     expect(
       tester.widget<Text>(find.byKey(const ValueKey('label-repo'))).data,
       'first',
+    );
+
+    // ↗ opens just that tag's open issues on GitHub; + Card still fits.
+    await tester.tap(find.byKey(const ValueKey('open-tag-ai-agent')));
+    await tester.pumpAndSettle();
+    expect(github.openedUrls.last.path, '/example/first/issues');
+    expect(
+      github.openedUrls.last.queryParameters['q'],
+      'is:issue is:open label:"ai-agent"',
+    );
+    expect(
+      tester.getRect(find.byKey(const ValueKey('add-card-ai-agent'))).right,
+      lessThanOrEqualTo(320),
     );
 
     // Toggles are a draft until ✓.
@@ -1858,7 +1959,8 @@ void main() {
         ),
       ),
     );
-    expect(store.viewSettings?.showCounts, isTrue);
+    // On by default: the switch turns Chart Counts off.
+    expect(store.viewSettings?.showCounts, isFalse);
 
     // Drag the slider to its right end: the tallest cards.
     final slider = find.byKey(const ValueKey('setting-card-height'));
@@ -1873,8 +1975,8 @@ void main() {
       tester.getSize(card).height,
       defaultHeight + ViewSettings.maxCardHeight - 220,
     );
-    // Count: the S1 segment adds its own 5.
-    expect(find.text('5').evaluate().length, fivesBefore + 1);
+    // Counts off: the S1 segment's own 5 goes.
+    expect(find.text('5').evaluate().length, fivesBefore - 1);
   });
 
   testWidgets('account row keeps its layout while the account loads', (
@@ -1962,7 +2064,8 @@ void main() {
             ),
           )
           .map((tooltip) => tooltip.message),
-      ['Assigned Issues', 'Action Required PRs', 'Created PRs'],
+      // My PRs is off by default (Setting → Menu Bar).
+      ['Assigned Issues', 'Action Required PRs', 'Mentions'],
     );
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     addTearDown(mouse.removePointer);
@@ -2252,7 +2355,7 @@ void main() {
         settings: const ViewSettings(
           themeMode: ThemeMode.dark,
           cardHeight: 300,
-          badgeOn: false,
+          notificationsOn: false,
           role: TeamRole.qa,
           skippedVersion: '9.9.9',
         ),
@@ -2287,52 +2390,53 @@ void main() {
     await tester.pumpAndSettle(const Duration(seconds: 5));
   });
 
-  testWidgets('Setting → Badge → Show Test Badge asks for a sample badge', (
-    tester,
-  ) async {
-    const channel = MethodChannel('polaris/window');
-    final tests = <Object?>[];
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
-      call,
-    ) async {
-      if (call.method == 'testDockBadge') tests.add(call.arguments);
-      return null;
-    });
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        channel,
-        null,
-      ),
-    );
-    await tester.pumpWidget(
-      PolarisApp(
-        monitor: IssueMonitor(
-          openIssues: (_) async => IssueSnapshot([_issue(1, 'One')]),
-          watches: [const IssueWatch.tagged('example/first')],
+  testWidgets(
+    'Setting → Notifications → Show Test Badge asks for a sample badge',
+    (tester) async {
+      const channel = MethodChannel('polaris/window');
+      final tests = <Object?>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        if (call.method == 'testDockBadge') tests.add(call.arguments);
+        return null;
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
         ),
-        github: _GitHubFixture(),
-        store: _MemoryStore(),
-        contextMenu: _FakeContextMenu(),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Settings'));
-    await tester.pumpAndSettle();
-    final test = find.byKey(const ValueKey('setting-badge-test'));
-    await tester.scrollUntilVisible(
-      test,
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(test);
-    await tester.pump();
-    expect(tests, [
-      {'count': 8, 'seconds': 5.0},
-    ]);
-    expect(find.text('Look at the Dock icon'), findsOneWidget);
-    await tester.pumpAndSettle(const Duration(seconds: 5));
-  });
+      );
+      await tester.pumpWidget(
+        PolarisApp(
+          monitor: IssueMonitor(
+            openIssues: (_) async => IssueSnapshot([_issue(1, 'One')]),
+            watches: [const IssueWatch.tagged('example/first')],
+          ),
+          github: _GitHubFixture(),
+          store: _MemoryStore(),
+          contextMenu: _FakeContextMenu(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      final test = find.byKey(const ValueKey('setting-badge-test'));
+      await tester.scrollUntilVisible(
+        test,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(test);
+      await tester.pump();
+      expect(tests, [
+        {'count': 8, 'seconds': 5.0},
+      ]);
+      expect(find.text('Look at the Dock icon'), findsOneWidget);
+      await tester.pumpAndSettle(const Duration(seconds: 5));
+    },
+  );
 
   testWidgets('card menu Layout: Sirius heights', (tester) async {
     await tester.binding.setSurfaceSize(const Size(420, 700));
