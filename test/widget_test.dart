@@ -3197,58 +3197,65 @@ void main() {
       6: ['alice'],
       7: ['dave'],
     };
-    final github = _ReassignGitHub(assigned, cannotAssign: {'zed'})
-      // Setting -> QA team's default.
-      ..teams['perfect-corp/qa'] = {'carol', 'dave', 'zed'};
+    // And their statuses.
+    final statuses = {
+      for (final number in [1, 2, 3, 5, 6]) number: 'In review',
+      4: 'Todo',
+      7: 'Todo',
+    };
+    final github =
+        _ReassignGitHub(assigned, statuses: statuses, cannotAssign: {'zed'})
+          // Setting -> QA team's default.
+          ..teams['perfect-corp/qa'] = {'carol', 'dave', 'zed'};
     final monitor = IssueMonitor(
       openIssues: (_) async => IssueSnapshot([
         _issue(
           1,
           'Fixed login',
           assignees: assigned[1]!,
-          status: 'In review',
+          status: statuses[1]!,
           author: 'carol',
         ),
         _issue(
           2,
           'Fixed crash',
           assignees: assigned[2]!,
-          status: 'In review',
+          status: statuses[2]!,
           author: 'dave',
         ),
         _issue(
           3,
           'QA has it',
           assignees: assigned[3]!,
-          status: 'In review',
+          status: statuses[3]!,
           author: 'carol',
         ),
         _issue(
           4,
           'Still todo',
           assignees: assigned[4]!,
-          status: 'Todo',
+          status: statuses[4]!,
           author: 'carol',
         ),
         _issue(
           5,
           'From outside',
           assignees: assigned[5]!,
-          status: 'In review',
+          status: statuses[5]!,
           author: 'zed',
         ),
         _issue(
           6,
           'Opened by RD',
           assignees: assigned[6]!,
-          status: 'In review',
+          status: statuses[6]!,
           author: 'bob',
         ),
         _issue(
           7,
           'QA on a todo',
           assignees: assigned[7]!,
-          status: 'Todo',
+          status: statuses[7]!,
           author: 'carol',
         ),
       ]),
@@ -3285,28 +3292,26 @@ void main() {
       find.text("first · Status doesn't match the assignee's team"),
       findsOneWidget,
     );
-    for (final number in [1, 2, 5]) {
+    for (final number in [1, 2, 5, 7]) {
       expect(checked(number), isTrue, reason: '#$number checked at first');
     }
-    // #7 has only QA: listed with why, but nothing to fix here.
-    expect(checked(7), isFalse);
+    // #7 has only QA: nobody to hand it to, so only its status can change
+    // (no choice).
+    expect(find.text('Only QA assigned'), findsOneWidget);
     expect(
-      tester
-          .widget<CheckboxListTile>(
-            find.byKey(const ValueKey('assignee-check-issue-7')),
-          )
-          .onChanged,
-      isNull,
+      find.byKey(const ValueKey('assignee-check-choice-7-assignees')),
+      findsNothing,
     );
-    expect(find.text('Only QA assigned · assign RD on GitHub'), findsOneWidget);
+    // The others can change assignees (at first) or status.
     expect(
-      find.text('No QA assigned to verify · back to creator'),
-      findsNWidgets(3),
+      find.byKey(const ValueKey('assignee-check-choice-1-status')),
+      findsOneWidget,
     );
+    expect(find.text('No QA assigned to verify'), findsNWidgets(3));
     expect(find.byKey(const ValueKey('assignee-check-issue-3')), findsNothing);
     expect(find.byKey(const ValueKey('assignee-check-issue-4')), findsNothing);
     expect(find.byKey(const ValueKey('assignee-check-issue-6')), findsNothing);
-    expect(find.text('Fix assignees (3)'), findsOneWidget);
+    expect(find.text('Fix (4)'), findsOneWidget);
     // Each row shows its project status.
     expect(
       find.descendant(
@@ -3347,37 +3352,47 @@ void main() {
     );
     expect(find.byKey(const ValueKey('assignee-check-issue-1')), findsNothing);
     expect(find.byKey(const ValueKey('assignee-check-issue-2')), findsNothing);
-    expect(find.text('Fix assignees (1)'), findsOneWidget);
+    expect(find.text('Fix (2)'), findsOneWidget);
     // "Unassigned" back on shows #2 too; alice back on is everyone again.
     await tap('issue-person-');
     expect(
       find.byKey(const ValueKey('assignee-check-issue-2')),
       findsOneWidget,
     );
-    expect(find.text('Fix assignees (2)'), findsOneWidget);
+    expect(find.text('Fix (3)'), findsOneWidget);
     await tap('issue-person-alice');
-    expect(find.text('Fix assignees (3)'), findsOneWidget);
+    expect(find.text('Fix (4)'), findsOneWidget);
 
     await tap('assignee-check-none');
-    expect(find.text('Fix assignees (0)'), findsOneWidget);
+    expect(find.text('Fix (0)'), findsOneWidget);
     await tap('assignee-check-all');
     await tap('assignee-check-issue-2');
     expect(checked(2), isFalse);
-    expect(find.text('Fix assignees (2)'), findsOneWidget);
+    expect(find.text('Fix (3)'), findsOneWidget);
+
+    // #1 switched to its status: back to Todo, alice kept.
+    await tap('assignee-check-choice-1-status');
 
     await tap('assignee-check-fix');
-    // Each checked issue went to its creator; #2 stayed as it was.
+    // #5 went to its creator, #1 and #7 changed status; #2 stayed as it was.
     expect(
       [
         for (final (number, logins) in github.calls)
           '#$number → ${logins.join(',')}',
       ],
-      ['#1 → carol', '#5 → zed'],
+      ['#5 → zed'],
     );
-    expect(assigned[1], ['carol']);
+    expect(
+      [for (final (number, status) in github.statusCalls) '#$number → $status'],
+      ['#1 → Todo', '#7 → In review'],
+    );
+    expect(assigned[1], ['alice']);
+    expect(statuses[1], 'Todo');
     expect(assigned[2], isEmpty);
-    // #1 is done and leaves the list; #5's creator couldn't be assigned.
+    // #1 and #7 are done and leave the list; #5's creator couldn't be
+    // assigned.
     expect(find.byKey(const ValueKey('assignee-check-issue-1')), findsNothing);
+    expect(find.byKey(const ValueKey('assignee-check-issue-7')), findsNothing);
     expect(
       find.byKey(const ValueKey('assignee-check-issue-5')),
       findsOneWidget,
@@ -3951,11 +3966,30 @@ GitHubIssue _issue(
 /// Records re-assignments and applies them to [assigned], the fake issues'
 /// assignees, except for logins in [cannotAssign], which GitHub drops.
 class _ReassignGitHub extends _GitHubFixture {
-  _ReassignGitHub(this.assigned, {this.cannotAssign = const {}});
+  _ReassignGitHub(
+    this.assigned, {
+    this.statuses = const {},
+    this.cannotAssign = const {},
+  });
 
   final Map<int, List<String>> assigned;
+
+  /// The fake issues' statuses, changed by [setStatus].
+  final Map<int, String> statuses;
   final Set<String> cannotAssign;
   final calls = <(int, List<String>)>[];
+  final statusCalls = <(int, String)>[];
+
+  @override
+  Future<String?> setStatus(
+    String repository,
+    int number,
+    String status,
+  ) async {
+    statusCalls.add((number, status));
+    statuses[number] = status;
+    return status;
+  }
 
   @override
   Future<Set<String>> teamMembers(String team) async =>

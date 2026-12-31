@@ -14,9 +14,9 @@ import 'toast.dart';
 /// A card's issues whose status and assignees' team don't match
 /// ([GitHubIssue.assigneeMismatch]): In review but not with QA (back to its
 /// QA creator, or RD taken off), or Todo but with QA (QA taken off). Each
-/// one with a fix has a checkbox (all checked at first); Fix assignees
-/// changes the checked ones on GitHub. Ones without a fix only open on
-/// GitHub.
+/// can instead get its status changed, assignees kept; ones with both pick
+/// one (assignees at first). Each has a checkbox (all checked at first);
+/// Fix changes the checked ones on GitHub.
 class AssigneeCheckPage extends StatefulWidget {
   const AssigneeCheckPage({
     super.key,
@@ -50,8 +50,11 @@ class _AssigneeCheckPageState extends State<AssigneeCheckPage> {
   /// Why an issue couldn't be fixed, by number; cleared on retry.
   final _failed = <int, String>{};
 
+  /// Issues with both fixes switched to the status one.
+  final _byStatus = <int>{};
+
   /// The People row: current assignees whose issues are shown (`''` =
-  /// unassigned); null = everyone. Fix assignees only touches shown ones.
+  /// unassigned); null = everyone. Fix only touches shown ones.
   Set<String>? _people;
 
   bool _shown(GitHubIssue issue) => switch (_people) {
@@ -75,12 +78,22 @@ class _AssigneeCheckPageState extends State<AssigneeCheckPage> {
       if (_mismatch(issue) != null) issue,
   ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
 
-  bool _fixable(GitHubIssue issue) => _mismatch(issue)?.fix != null;
+  bool _fixable(GitHubIssue issue) => _mismatch(issue)?.fixable ?? false;
+
+  /// Whether Fix changes [issue]'s status rather than its assignees.
+  bool _usesStatus(GitHubIssue issue) => switch (_mismatch(issue)) {
+    AssigneeMismatch(fix: null) => true,
+    AssigneeMismatch(status: _?) => _byStatus.contains(issue.number),
+    _ => false,
+  };
 
   Future<void> _fix(List<GitHubIssue> issues) async {
     final toast = toaster(context);
     final targets = {
-      for (final issue in issues) issue.number: _mismatch(issue)!.fix!,
+      for (final issue in issues)
+        issue.number: _usesStatus(issue)
+            ? (assignees: null, status: _mismatch(issue)!.status!)
+            : (assignees: _mismatch(issue)!.fix!, status: null),
     };
     setState(() {
       _working.addAll(issues.map((issue) => issue.number));
@@ -92,27 +105,20 @@ class _AssigneeCheckPageState extends State<AssigneeCheckPage> {
     // One at a time: gentle on GitHub's rate limits, and each result shows
     // as it lands.
     for (final issue in issues) {
-      final target = targets[issue.number]!;
+      final (:assignees, :status) = targets[issue.number]!;
       String? failure;
       try {
-        final assigned = await widget.github.setAssignees(
-          widget.watch.repository,
-          issue.number,
-          target,
-        );
-        final now = {for (final login in assigned) login.toLowerCase()};
-        final missing = target.where((l) => !now.contains(l.toLowerCase()));
-        final left = issue.assignees.where(
-          (login) =>
-              !target.any((t) => t.toLowerCase() == login.toLowerCase()) &&
-              now.contains(login.toLowerCase()),
-        );
-        if (missing.isNotEmpty) {
-          failure =
-              "GitHub couldn't assign ${missing.join(', ')} "
-              '(no access to the repo?)';
-        } else if (left.isNotEmpty) {
-          failure = "GitHub didn't take ${left.join(', ')} off";
+        if (status != null) {
+          final after = await widget.github.setStatus(
+            widget.watch.repository,
+            issue.number,
+            status,
+          );
+          if (after?.toLowerCase() != status.toLowerCase()) {
+            failure = "GitHub didn't change the status to $status";
+          }
+        } else {
+          failure = await _assign(issue, assignees!);
         }
       } on GitHubFailure catch (error) {
         failure = error.summary;
@@ -130,11 +136,33 @@ class _AssigneeCheckPageState extends State<AssigneeCheckPage> {
     final failed = issues.length - done;
     toast(
       failed == 0
-          ? 'Fixed assignees on ${plural(done, 'issue')}'
+          ? 'Fixed ${plural(done, 'issue')}'
           : 'Fixed $done, ${plural(failed, 'issue')} failed',
     );
     // Fixed issues leave the list once GitHub reports them.
     await widget.monitor.refresh();
+  }
+
+  /// Makes [target] [issue]'s assignees; why not, when GitHub didn't.
+  Future<String?> _assign(GitHubIssue issue, List<String> target) async {
+    final assigned = await widget.github.setAssignees(
+      widget.watch.repository,
+      issue.number,
+      target,
+    );
+    final now = {for (final login in assigned) login.toLowerCase()};
+    final missing = target.where((l) => !now.contains(l.toLowerCase()));
+    final left = issue.assignees.where(
+      (login) =>
+          !target.any((t) => t.toLowerCase() == login.toLowerCase()) &&
+          now.contains(login.toLowerCase()),
+    );
+    if (missing.isNotEmpty) {
+      return "GitHub couldn't assign ${missing.join(', ')} "
+          '(no access to the repo?)';
+    }
+    if (left.isNotEmpty) return "GitHub didn't take ${left.join(', ')} off";
+    return null;
   }
 
   /// All / None beside the People pills, about their size.
@@ -271,7 +299,14 @@ class _AssigneeCheckPageState extends State<AssigneeCheckPage> {
                           checked: !_unchecked.contains(issues[index].number),
                           working: _working.contains(issues[index].number),
                           failure: _failed[issues[index].number],
+                          byStatus: _usesStatus(issues[index]),
                           enabled: !busy,
+                          onChoice: (byStatus) => setState(() {
+                            final number = issues[index].number;
+                            byStatus
+                                ? _byStatus.add(number)
+                                : _byStatus.remove(number);
+                          }),
                           onChanged: (on) => setState(() {
                             final number = issues[index].number;
                             on
@@ -291,8 +326,8 @@ class _AssigneeCheckPageState extends State<AssigneeCheckPage> {
                 padding: const EdgeInsets.all(12),
                 child: Tooltip(
                   message:
-                      'Change the checked issues\' assignees on GitHub to '
-                      'the ones after →',
+                      'Change the checked issues on GitHub: their assignees '
+                      'or status to the ones after →',
                   child: FilledButton.icon(
                     key: const ValueKey('assignee-check-fix'),
                     onPressed: busy || checked.isEmpty
@@ -304,9 +339,7 @@ class _AssigneeCheckPageState extends State<AssigneeCheckPage> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.auto_fix_high, size: 18),
-                    label: Text(
-                      busy ? 'Fixing…' : 'Fix assignees (${checked.length})',
-                    ),
+                    label: Text(busy ? 'Fixing…' : 'Fix (${checked.length})'),
                   ),
                 ),
               ),
@@ -325,29 +358,36 @@ class _IssueTile extends StatelessWidget {
     required this.checked,
     required this.working,
     required this.failure,
+    required this.byStatus,
     required this.enabled,
     required this.onChanged,
+    required this.onChoice,
     required this.onOpen,
   });
 
   final GitHubIssue issue;
 
-  /// What's off, and its assignees after Fix assignees.
+  /// What's off, and its assignees or status after Fix.
   final AssigneeMismatch mismatch;
   final bool checked;
   final bool working;
   final String? failure;
+
+  /// Whether Fix changes its status (else its assignees).
+  final bool byStatus;
   final bool enabled;
   final ValueChanged<bool> onChanged;
+
+  /// Picks the status fix (true) or the assignee one.
+  final ValueChanged<bool> onChoice;
   final VoidCallback onOpen;
 
-  /// Why it's listed, and what Fix assignees does about it.
+  /// Why it's listed.
   String get _reason => switch (mismatch.kind) {
-    MismatchKind.noQaInReview => 'No QA assigned to verify · back to creator',
-    MismatchKind.rdInReview => 'RD still assigned · take RD off',
-    MismatchKind.qaInTodo when mismatch.fix == null =>
-      'Only QA assigned · assign RD on GitHub',
-    MismatchKind.qaInTodo => 'QA assigned · take QA off',
+    MismatchKind.noQaInReview => 'No QA assigned to verify',
+    MismatchKind.rdInReview => 'RD still assigned',
+    MismatchKind.qaInTodo when mismatch.fix == null => 'Only QA assigned',
+    MismatchKind.qaInTodo => 'QA assigned',
   };
 
   @override
@@ -355,7 +395,21 @@ class _IssueTile extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final muted = TextStyle(color: scheme.onSurfaceVariant, fontSize: 12);
-    final fix = mismatch.fix;
+    Widget statusPill(String? status, {Key? key}) => LabelPill(
+      key: key,
+      name: switch (status) {
+        final status? when status.isNotEmpty => status,
+        _ => 'No status',
+      },
+      hex: (status ?? '').statusHex,
+      dark: dark,
+      fontSize: 11,
+      leading: GitHubStatusIcon(
+        status: status,
+        size: 12,
+        color: LabelPill.foregroundFor((status ?? '').statusHex, dark: dark),
+      ),
+    );
     Widget person(String login, String? avatar) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -370,6 +424,74 @@ class _IssueTile extends StatelessWidget {
         ),
       ],
     );
+    Widget assignees(List<String> logins) => Wrap(
+      spacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final login in logins)
+          person(
+            login,
+            issue.assigneeAvatars[login] ??
+                (login == issue.author ? issue.authorAvatar : null),
+          ),
+      ],
+    );
+    // A fix's line: a radio dot when there's a choice, its kind's icon,
+    // then now → after.
+    Widget option({
+      required Key key,
+      required bool status,
+      required bool choice,
+      required Widget now,
+      required Widget after,
+    }) {
+      final picked = status == byStatus;
+      final line = Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(
+          children: [
+            if (choice) ...[
+              Icon(
+                picked ? Icons.radio_button_checked : Icons.radio_button_off,
+                size: 14,
+                color: picked ? scheme.primary : scheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 6),
+            ],
+            Icon(
+              status ? Icons.adjust : Icons.person_outline,
+              size: 14,
+              color: scheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  now,
+                  Icon(Icons.arrow_forward, size: 12, color: scheme.primary),
+                  after,
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+      return Opacity(
+        key: key,
+        opacity: picked || !choice ? 1 : 0.45,
+        child: choice
+            ? InkWell(
+                borderRadius: BorderRadius.circular(4),
+                onTap: enabled && !picked ? () => onChoice(status) : null,
+                child: line,
+              )
+            : line,
+      );
+    }
+
     // Tight checkbox, open icon and gaps so the title shows more text.
     return ListTileTheme.merge(
       horizontalTitleGap: 4,
@@ -377,8 +499,8 @@ class _IssueTile extends StatelessWidget {
       child: CheckboxListTile(
         key: ValueKey('assignee-check-issue-${issue.number}'),
         // No fix: nothing to check (it only opens on GitHub).
-        value: fix != null && checked,
-        onChanged: enabled && fix != null
+        value: mismatch.fixable && checked,
+        onChanged: enabled && mismatch.fixable
             ? (on) => onChanged(on ?? false)
             : null,
         controlAffinity: ListTileControlAffinity.leading,
@@ -395,62 +517,51 @@ class _IssueTile extends StatelessWidget {
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const SizedBox(height: 4),
-            // Its project status, like Open Issues' Status pills, then why
-            // it doesn't match.
-            Wrap(
-              spacing: 6,
-              runSpacing: 2,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                LabelPill(
-                  key: ValueKey('assignee-check-status-${issue.number}'),
-                  name: switch (issue.status) {
-                    final status? when status.isNotEmpty => status,
-                    _ => 'No status',
-                  },
-                  hex: (issue.status ?? '').statusHex,
-                  dark: dark,
-                  fontSize: 11,
-                  leading: GitHubStatusIcon(
-                    status: issue.status,
-                    size: 12,
-                    color: LabelPill.foregroundFor(
-                      (issue.status ?? '').statusHex,
-                      dark: dark,
-                    ),
+            const SizedBox(height: 2),
+            Text(
+              _reason,
+              key: ValueKey('assignee-check-reason-${issue.number}'),
+              style: muted,
+            ),
+            // Sets the fixes apart from the title and why.
+            Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 2),
+              child: Divider(
+                height: 1,
+                color: scheme.outlineVariant.withValues(alpha: 0.5),
+              ),
+            ),
+            // One line per fix, each "now → after"; with both, the picked
+            // one (assignees at first) is marked and the other dimmed.
+            for (final (byStatus: viaStatus, :now, :after) in [
+              if (mismatch.fix case final fix?)
+                (
+                  byStatus: false,
+                  now: issue.assignees.isEmpty
+                      ? Text('Unassigned', style: muted)
+                      : assignees(issue.assignees),
+                  after: assignees(fix),
+                ),
+              if (mismatch.status case final status?)
+                (
+                  byStatus: true,
+                  now: statusPill(
+                    issue.status,
+                    key: ValueKey('assignee-check-status-${issue.number}'),
                   ),
+                  after: statusPill(status),
                 ),
-                Text(
-                  _reason,
-                  key: ValueKey('assignee-check-reason-${issue.number}'),
-                  style: muted,
+            ])
+              option(
+                key: ValueKey(
+                  'assignee-check-choice-${issue.number}-'
+                  '${viaStatus ? 'status' : 'assignees'}',
                 ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            // Current assignees → after (the creator, or the others with RD
-            // or QA taken off); just the current ones when there's no fix.
-            Wrap(
-              spacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                if (issue.assignees.isEmpty)
-                  Text('Unassigned', style: muted)
-                else
-                  for (final login in issue.assignees)
-                    person(login, issue.assigneeAvatars[login]),
-                if (fix != null) ...[
-                  Icon(Icons.arrow_forward, size: 12, color: scheme.primary),
-                  for (final login in fix)
-                    person(
-                      login,
-                      issue.assigneeAvatars[login] ??
-                          (login == issue.author ? issue.authorAvatar : null),
-                    ),
-                ],
-              ],
-            ),
+                status: viaStatus,
+                choice: mismatch.fix != null && mismatch.status != null,
+                now: now,
+                after: after,
+              ),
             if (failure case final failure?)
               Padding(
                 padding: const EdgeInsets.only(top: 2),

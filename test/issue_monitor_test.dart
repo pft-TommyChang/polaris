@@ -47,6 +47,18 @@ void main() {
     expect(check(issue(['alice']), rd: null), 'noQaInReview → carol');
     // QA not loaded: no Todo case.
     expect(check(issue(['dave'], status: 'Todo'), qa: null), isNull);
+
+    // Or the status, assignees kept: In review back to Todo, Todo on
+    // to In review (the only fix with just QA).
+    String? status(GitHubIssue issue) =>
+        issue.assigneeMismatch(qa: qa, rd: rd)?.status;
+    expect(status(issue(['Alice'])), 'Todo');
+    expect(status(issue(['Alice', 'dave'])), 'Todo');
+    expect(status(issue(['dave'], status: 'Todo')), 'In review');
+    expect(
+      issue(['dave'], status: 'Todo').assigneeMismatch(qa: qa, rd: rd)!.fixable,
+      isTrue,
+    );
   });
 
   test(

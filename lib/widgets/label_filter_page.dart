@@ -363,6 +363,8 @@ class _LabelFilterPageState extends State<LabelFilterPage> {
               onPressed: () => onOpenTag(label),
             ),
           if (widget.onAddWatch != null) ...[
+            // A little room between ↗ and the Card button.
+            if (widget.onOpenTag != null) const SizedBox(width: 6),
             _CardButton(
               key: ValueKey('add-card-$label'),
               added: _carded.contains(label),

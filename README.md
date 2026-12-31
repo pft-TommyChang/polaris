@@ -27,7 +27,7 @@ Polaris 是 macOS 上的 GitHub Issue 監控器，在一個小視窗裡看各個
 
    如果公司的 organization 有 SSO，登入後還要在瀏覽器授權該 organization。
 
-Polaris 透過本機的 `gh` 查詢 GitHub，也不另外保存你的帳號密碼。除了你在「Assignee check」頁面按下 **Fix assignees** 之外，不會修改任何 Issue。
+Polaris 透過本機的 `gh` 查詢 GitHub，也不另外保存你的帳號密碼。除了你在「Assignee check」頁面按下 **Fix** 之外，不會修改任何 Issue。
 
 ## 開始使用
 
@@ -74,16 +74,19 @@ Issue 的狀態應該跟負責人的角色一致：In review 該在 QA 手上驗
 |---|---|---|
 | In review，沒有 QA 在驗 | 開單者是 **QA** 的成員（Setting → Teams → QA，預設 `perfect-corp/qa`，可以設定多個 team），但目前的 assignee 裡**沒有** QA 的成員 | 改成只指派給開單者（原本的 assignee 會被移除） |
 | In review，RD 還掛著 | assignee 有多人且其中有 **RD** 的成員（Setting → Teams → RD） | 只把 RD 拿掉，其他 assignee 保留 |
-| Todo，卻指派給 QA | assignee 裡有 QA 的成員 | 有其他 assignee 時只把 QA 拿掉；只有 QA 時 Polaris 不知道該給哪位 RD，只會列出來，請到 GitHub 指派 |
+| Todo，卻指派給 QA | assignee 裡有 QA 的成員 | 有其他 assignee 時只把 QA 拿掉；只有 QA 時 Polaris 不知道該給哪位 RD，只能改 status |
 
-修正後一定還有人負責：例如 In review 只指派給 RD、Todo 只指派給 QA，都不會自動移除。
+修正後一定還有人負責：例如 In review 只指派給 RD、Todo 只指派給 QA，都不會自動移除 assignee。
+
+每一種也可以改成**改 status、assignee 不動**：In review 的改回 **Todo**（RD 還要做），Todo 的改成 **In review**（輪到 QA）。
 
 點按鈕會打開 **Assignee check** 頁面，列出這些 Issue：
 
-- 每一筆顯示狀態，旁邊寫著哪裡對不上、會怎麼修；下一行是目前的 assignee，→ 右邊是修正後的 assignee（沒辦法自動修的沒有 →）。
+- 每一筆標題下寫著哪裡對不上，下面每一種修法一行，直接寫「現在 → 修正後」：👤 現在的 assignee → 新的 assignee，或 ◉ 現在的狀態 → 新的狀態（assignee 不變）。
+- 兩種修法都可以的，點一下要用的那一行（左邊的圓點），沒選的那行會變淡；預設是 assignee。只有一種修法的（例如 Todo 只指派給 QA）只有一行。
 - 上方的 People 列跟 Open Issues 一樣：每個目前的 assignee 是一個頭像加數字的小標籤（滑鼠停上去看名字），點一下切換顯示／隱藏，例如把其他人都點掉，就只看某個人手上的 Issue。
-- 能自動修的都有勾選框，預設全選；可以用 All / None 一次全選或全不選，也可以點右邊的圖示在 GitHub 開啟該 Issue。沒辦法自動修的勾選框是灰的。
-- **Fix assignees** 只會處理目前顯示、而且有勾選的 Issue。
+- 每一筆都有勾選框，預設全選；可以用 All / None 一次全選或全不選，也可以點右邊的圖示在 GitHub 開啟該 Issue。
+- **Fix** 只會處理目前顯示、而且有勾選的 Issue，每一筆照它選的方式修。
 - 如果要指派的人沒有該 Repo 的權限，GitHub 無法指派給他，那一筆會顯示失敗原因並留在清單上。
 - 完成後會自動重新整理，修好的 Issue 會從清單消失。
 

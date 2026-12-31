@@ -378,9 +378,11 @@ class GitHubIssue {
   /// - In review with someone from [rd] among several assignees: the
   ///   others, RD taken off;
   /// - Todo with someone from [qa] assigned: the others, QA taken off; with
-  ///   only QA there's nobody to keep, so no fix (assign RD on GitHub).
-  /// A fix never leaves it unassigned. [qa] and [rd] are lowercase logins;
-  /// null while not loaded.
+  ///   only QA there's nobody to keep, so no assignee fix.
+  /// An assignee fix never leaves it unassigned. Each also has a status fix
+  /// that keeps the assignees: In review ones back to Todo (RD still
+  /// on it), Todo ones on to In review (QA's turn). [qa] and [rd] are
+  /// lowercase logins; null while not loaded.
   AssigneeMismatch? assigneeMismatch({Set<String>? qa, Set<String>? rd}) {
     List<String> without(Set<String> team) => [
       for (final login in assignees)
@@ -389,12 +391,14 @@ class GitHubIssue {
     switch (status?.toLowerCase()) {
       case 'in review':
         if (qa != null && awaitsQaCreator(qa)) {
-          return AssigneeMismatch(MismatchKind.noQaInReview, [author!]);
+          return AssigneeMismatch(MismatchKind.noQaInReview, [
+            author!,
+          ], status: 'Todo');
         }
         if (rd == null) return null;
         final kept = without(rd);
         return kept.isNotEmpty && kept.length < assignees.length
-            ? AssigneeMismatch(MismatchKind.rdInReview, kept)
+            ? AssigneeMismatch(MismatchKind.rdInReview, kept, status: 'Todo')
             : null;
       case 'todo':
         if (qa == null) return null;
@@ -403,6 +407,7 @@ class GitHubIssue {
         return AssigneeMismatch(
           MismatchKind.qaInTodo,
           kept.isEmpty ? null : kept,
+          status: 'In review',
         );
     }
     return null;
@@ -434,13 +439,20 @@ enum MismatchKind {
   qaInTodo,
 }
 
-/// [GitHubIssue.assigneeMismatch]: what's off, and the assignees that fix
-/// it (null when Polaris can't tell who should have it).
+/// [GitHubIssue.assigneeMismatch]: what's off, and the two ways to fix it.
 class AssigneeMismatch {
-  const AssigneeMismatch(this.kind, this.fix);
+  const AssigneeMismatch(this.kind, this.fix, {this.status});
 
   final MismatchKind kind;
+
+  /// The assignees that fix it (null when Polaris can't tell who should
+  /// have it).
   final List<String>? fix;
+
+  /// Or the status that fixes it, assignees kept.
+  final String? status;
+
+  bool get fixable => fix != null || status != null;
 }
 
 const severities = ['S1', 'S2', 'S3'];
@@ -960,6 +972,17 @@ class GitHubIssues {
     method: 'PATCH',
     arrays: {'assignees': logins},
   );
+
+  /// Sets the issue's status (by name, e.g. "In progress"); returns the
+  /// status GitHub reports after.
+  Future<String?> setStatus(String repository, int number, String status) =>
+      _api(
+        'repos/$repository/issues/$number',
+        (json) => json['status']?['name'] as String?,
+        method: 'PATCH',
+        apiVersion: '2026-03-10',
+        fields: {'status': status},
+      );
 
   Future<IssueSnapshot> openIssues(String repository) => _api(
     'repos/$repository/issues',
