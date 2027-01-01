@@ -622,7 +622,7 @@ void main() {
             ),
           )
           .dx;
-      final left = textLeft('setting-notifications', 'Notifications');
+      final left = textLeft('setting-notifications', 'Notify Me');
       expect(
         textLeft('setting-notify-assignedIssues', 'Assigned Issues'),
         left,

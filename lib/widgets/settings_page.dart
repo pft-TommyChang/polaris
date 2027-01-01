@@ -244,10 +244,11 @@ class _SettingsPageState extends State<SettingsPage> {
     ),
   );
 
-  /// Setting → Notifications, one section: the main switch, one switch per
-  /// red dot (personal ones, then repo ones; each posts a notification and
-  /// counts in the Dock badge), Send Test and Show Test Badge.
-  SettingsSection _notificationSection(
+  /// Setting → Notifications, in sections: the main switch (a macOS
+  /// notification and the Dock badge, together); which red dots count,
+  /// about me and in watched repos (disabled while it's off); and the
+  /// tests, which work whatever the switches say.
+  List<SettingsSection> _notificationSections(
     BuildContext context,
     ViewSettings value,
   ) {
@@ -257,10 +258,7 @@ class _SettingsPageState extends State<SettingsPage> {
       key: ValueKey('setting-notify-${kind.name}'),
       enabled: value.notificationsOn,
       leading: _kindIcon(context, kind),
-      title: titled(
-        kind.title,
-        '${kind.personal ? 'Personal' : 'Repo'} · ${kind.description}',
-      ),
+      title: titled(kind.title, kind.description),
       initialValue: value.notify.contains(kind),
       onToggle: (on) => _update(
         value.copyWith(
@@ -271,49 +269,67 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ),
     );
-    return SettingsSection(
-      title: const Text('Notifications'),
-      tiles: [
-        SettingsTile.switchTile(
-          key: const ValueKey('setting-notifications'),
-          leading: const Icon(Icons.notifications_outlined),
-          title: titled(
-            'Notifications',
-            'Notify me and count it on the Dock icon when a red dot '
-                'lights up',
+    return [
+      SettingsSection(
+        title: const Text('Notifications'),
+        tiles: [
+          SettingsTile.switchTile(
+            key: const ValueKey('setting-notifications'),
+            leading: const Icon(Icons.notifications_outlined),
+            title: titled(
+              'Notify Me',
+              'When a red dot below lights up: a macOS notification, '
+                  'and +1 on the Dock icon until I look',
+            ),
+            initialValue: value.notificationsOn,
+            onToggle: (on) => _update(value.copyWith(notificationsOn: on)),
           ),
-          initialValue: value.notificationsOn,
-          onToggle: (on) => _update(value.copyWith(notificationsOn: on)),
-        ),
-        for (final kind in NotifyKind.values)
-          if (kind.personal) kindTile(kind),
-        for (final kind in NotifyKind.values)
-          if (!kind.personal) kindTile(kind),
-        SettingsTile(
-          key: const ValueKey('setting-notification-test'),
-          leading: const Icon(Icons.notification_add_outlined),
-          title: const Text('Send Test Notification'),
-          trailing: _testing
-              ? const SizedBox.square(
-                  dimension: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : null,
-          onPressed: _testing ? null : (_) => _sendTestNotification(),
-        ),
-        // Like Send Test Notification: works whatever the switches say.
-        SettingsTile(
-          key: const ValueKey('setting-badge-test'),
-          leading: const Icon(Icons.preview_outlined),
-          title: _titled(
-            context,
-            'Show Test Badge',
-            'A sample number on the Dock icon for 5 seconds',
+        ],
+      ),
+      SettingsSection(
+        title: const Text('About Me'),
+        tiles: [
+          for (final kind in NotifyKind.values)
+            if (kind.personal) kindTile(kind),
+        ],
+      ),
+      SettingsSection(
+        title: const Text('Watched Repos'),
+        tiles: [
+          for (final kind in NotifyKind.values)
+            if (!kind.personal) kindTile(kind),
+        ],
+      ),
+      SettingsSection(
+        title: const Text('Test'),
+        tiles: [
+          SettingsTile(
+            key: const ValueKey('setting-notification-test'),
+            leading: const Icon(Icons.notification_add_outlined),
+            title: titled(
+              'Send Test Notification',
+              'Check that macOS lets Polaris notify',
+            ),
+            trailing: _testing
+                ? const SizedBox.square(
+                    dimension: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : null,
+            onPressed: _testing ? null : (_) => _sendTestNotification(),
           ),
-          onPressed: (_) => _showTestBadge(),
-        ),
-      ],
-    );
+          SettingsTile(
+            key: const ValueKey('setting-badge-test'),
+            leading: const Icon(Icons.preview_outlined),
+            title: titled(
+              'Show Test Badge',
+              'A sample number on the Dock icon for 5 seconds',
+            ),
+            onPressed: (_) => _showTestBadge(),
+          ),
+        ],
+      ),
+    ];
   }
 
   Future<void> _chooseRefresh(BuildContext context, ViewSettings value) async {
@@ -664,7 +680,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
         ],
       ),
-      _notificationSection(context, value),
+      ..._notificationSections(context, value),
       SettingsSection(
         title: const Text('About'),
         tiles: [
