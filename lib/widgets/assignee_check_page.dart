@@ -313,6 +313,7 @@ class _AssigneeCheckPageState extends State<AssigneeCheckPage> {
                                 ? _unchecked.remove(number)
                                 : _unchecked.add(number);
                           }),
+                          onFix: () => _fix([issues[index]]),
                           onOpen: () => openGitHubLink(
                             context,
                             widget.github,
@@ -363,6 +364,7 @@ class _IssueTile extends StatelessWidget {
     required this.onChanged,
     required this.onChoice,
     required this.onOpen,
+    required this.onFix,
   });
 
   final GitHubIssue issue;
@@ -381,6 +383,9 @@ class _IssueTile extends StatelessWidget {
   /// Picks the status fix (true) or the assignee one.
   final ValueChanged<bool> onChoice;
   final VoidCallback onOpen;
+
+  /// Fixes just this issue, the way it's set.
+  final VoidCallback onFix;
 
   /// Why it's listed.
   String get _reason => switch (mismatch.kind) {
@@ -492,102 +497,160 @@ class _IssueTile extends StatelessWidget {
       );
     }
 
-    // Tight checkbox, open icon and gaps so the title shows more text.
-    return ListTileTheme.merge(
-      horizontalTitleGap: 4,
-      minLeadingWidth: 0,
-      child: CheckboxListTile(
-        key: ValueKey('assignee-check-issue-${issue.number}'),
-        // No fix: nothing to check (it only opens on GitHub).
-        value: mismatch.fixable && checked,
-        onChanged: enabled && mismatch.fixable
-            ? (on) => onChanged(on ?? false)
-            : null,
-        controlAffinity: ListTileControlAffinity.leading,
-        dense: true,
-        contentPadding: const EdgeInsets.only(left: 4, right: 10),
-        visualDensity: const VisualDensity(horizontal: -4),
-        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        checkboxScaleFactor: 0.85,
-        title: Text(
-          '#${issue.number} ${issue.title}',
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    final fixable = mismatch.fixable;
+    final fixes = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // One line per fix, each "now → after"; with both, the picked
+        // one (assignees at first) is marked and the other dimmed.
+        for (final (byStatus: viaStatus, :now, :after) in [
+          if (mismatch.fix case final fix?)
+            (
+              byStatus: false,
+              now: issue.assignees.isEmpty
+                  ? Text('Unassigned', style: muted)
+                  : assignees(issue.assignees),
+              after: assignees(fix),
+            ),
+          if (mismatch.status case final status?)
+            (
+              byStatus: true,
+              now: statusPill(
+                issue.status,
+                key: ValueKey('assignee-check-status-${issue.number}'),
+              ),
+              after: statusPill(status),
+            ),
+        ])
+          option(
+            key: ValueKey(
+              'assignee-check-choice-${issue.number}-'
+              '${viaStatus ? 'status' : 'assignees'}',
+            ),
+            status: viaStatus,
+            choice: mismatch.fix != null && mismatch.status != null,
+            now: now,
+            after: after,
+          ),
+        if (failure case final failure?)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              failure,
+              style: TextStyle(color: scheme.error, fontSize: 12),
+            ),
+          ),
+      ],
+    );
+
+    // Tapping checks / unchecks it, except the title and why (right of the
+    // checkbox, above the line), which open it on GitHub. Below the line:
+    // the fixes, then Fix (just this one) at the bottom right.
+    return InkWell(
+      key: ValueKey('assignee-check-issue-${issue.number}'),
+      onTap: enabled && fixable ? () => onChanged(!checked) : null,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(6, 8, 12, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const SizedBox(height: 2),
-            Text(
-              _reason,
-              key: ValueKey('assignee-check-reason-${issue.number}'),
-              style: muted,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  key: ValueKey('assignee-check-box-${issue.number}'),
+                  width: 30,
+                  height: 22,
+                  child: Transform.scale(
+                    scale: 0.85,
+                    // No fix: nothing to check (it only opens on GitHub).
+                    child: Checkbox(
+                      value: fixable && checked,
+                      onChanged: enabled && fixable
+                          ? (on) => onChanged(on ?? false)
+                          : null,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                // Title and why: opens the issue on GitHub.
+                Expanded(
+                  child: InkWell(
+                    key: ValueKey('assignee-check-open-${issue.number}'),
+                    borderRadius: BorderRadius.circular(4),
+                    onTap: onOpen,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          '#${issue.number} ${issue.title}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _reason,
+                          key: ValueKey(
+                            'assignee-check-reason-${issue.number}',
+                          ),
+                          style: muted,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
             // Sets the fixes apart from the title and why.
             Padding(
-              padding: const EdgeInsets.only(top: 4, bottom: 2),
+              padding: const EdgeInsets.fromLTRB(34, 6, 0, 4),
               child: Divider(
                 height: 1,
                 color: scheme.outlineVariant.withValues(alpha: 0.5),
               ),
             ),
-            // One line per fix, each "now → after"; with both, the picked
-            // one (assignees at first) is marked and the other dimmed.
-            for (final (byStatus: viaStatus, :now, :after) in [
-              if (mismatch.fix case final fix?)
-                (
-                  byStatus: false,
-                  now: issue.assignees.isEmpty
-                      ? Text('Unassigned', style: muted)
-                      : assignees(issue.assignees),
-                  after: assignees(fix),
-                ),
-              if (mismatch.status case final status?)
-                (
-                  byStatus: true,
-                  now: statusPill(
-                    issue.status,
-                    key: ValueKey('assignee-check-status-${issue.number}'),
-                  ),
-                  after: statusPill(status),
-                ),
-            ])
-              option(
-                key: ValueKey(
-                  'assignee-check-choice-${issue.number}-'
-                  '${viaStatus ? 'status' : 'assignees'}',
-                ),
-                status: viaStatus,
-                choice: mismatch.fix != null && mismatch.status != null,
-                now: now,
-                after: after,
+            Padding(
+              padding: const EdgeInsets.only(left: 34),
+              child: Row(
+                children: [
+                  Expanded(child: fixes),
+                  const SizedBox(width: 12),
+                  if (working)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 22),
+                      child: SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  else if (fixable)
+                    Tooltip(
+                      message: 'Fix just this issue on GitHub',
+                      // Same look as Fix (N) below, a size smaller.
+                      child: FilledButton(
+                        key: ValueKey('assignee-check-fix-${issue.number}'),
+                        onPressed: enabled ? onFix : null,
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          minimumSize: const Size(0, 30),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          textStyle: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        child: const Text('Fix'),
+                      ),
+                    ),
+                ],
               ),
-            if (failure case final failure?)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Text(
-                  failure,
-                  style: TextStyle(color: scheme.error, fontSize: 12),
-                ),
-              ),
+            ),
           ],
         ),
-        secondary: working
-            ? const SizedBox.square(
-                dimension: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : IconButton(
-                tooltip: 'Open on GitHub',
-                icon: const Icon(Icons.open_in_new, size: 14),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints.tightFor(
-                  width: 28,
-                  height: 28,
-                ),
-                visualDensity: VisualDensity.compact,
-                onPressed: onOpen,
-              ),
       ),
     );
   }

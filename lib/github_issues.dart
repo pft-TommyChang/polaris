@@ -1079,8 +1079,11 @@ class GitHubIssues {
     }
     try {
       final body = result[1] as String;
-      // No content (a PATCH's 205): nothing to read.
-      if (body.trim().isEmpty) return parse(null);
+      // No content: nothing to read (a PATCH's 205), or a --jq list with no
+      // rows (a repo without open issues).
+      if (body.trim().isEmpty) {
+        return parse(jq == null ? null : const Iterable<Object?>.empty());
+      }
       return parse(
         jq == null
             ? jsonDecode(body)

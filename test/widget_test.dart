@@ -3271,8 +3271,11 @@ void main() {
     }
 
     bool checked(int number) => tester
-        .widget<CheckboxListTile>(
-          find.byKey(ValueKey('assignee-check-issue-$number')),
+        .widget<Checkbox>(
+          find.descendant(
+            of: find.byKey(ValueKey('assignee-check-box-$number')),
+            matching: find.byType(Checkbox),
+          ),
         )
         .value!;
 
@@ -3366,7 +3369,7 @@ void main() {
     await tap('assignee-check-none');
     expect(find.text('Fix (0)'), findsOneWidget);
     await tap('assignee-check-all');
-    await tap('assignee-check-issue-2');
+    await tap('assignee-check-box-2');
     expect(checked(2), isFalse);
     expect(find.text('Fix (3)'), findsOneWidget);
 

@@ -59,6 +59,15 @@ const _tagRowHeight = 26.0;
   );
 }
 
+/// A chart bar: its issues, the name under it, its labels (label mode
+/// only; Others has several) and, for Others, what hovering lists.
+typedef _Bar = ({
+  WatchedIssues group,
+  String name,
+  Set<String>? labels,
+  String? hover,
+});
+
 class IssueCard extends StatelessWidget {
   const IssueCard({
     super.key,
@@ -222,29 +231,14 @@ class IssueCard extends StatelessWidget {
     final cardBackground = dark ? const Color(0xff212121) : Colors.white;
     final headerBackground = dark ? Colors.black54 : const Color(0xffdce7f3);
     final footerBackground = dark ? Colors.black54 : const Color(0xffedf2f8);
-    // Each bar: its group, its name under it, and its label (label bars
-    // only).
-    final visible =
-        (allHidden
-              ? <({WatchedIssues group, String name, String? label})>[]
-              : groupByLabel
-              ? _labelGroups(roleSnapshot, hiddenInRepo)
-              : [
-                  for (final group in _chartGroups(roleSnapshot, hiddenInRepo))
-                    (group: group, name: group.watch.name, label: null),
-                ])
-          ..sort((a, b) {
-            final byCount = (b.group.count ?? -1).compareTo(
-              a.group.count ?? -1,
-            );
-            return byCount == 0
-                ? a.name.toLowerCase().compareTo(b.name.toLowerCase())
-                : byCount;
-          });
-    final maxCount = visible.fold(
-      5,
-      (int max, bar) => math.max(max, bar.group.count ?? 0),
-    );
+    final visible = allHidden
+        ? const <_Bar>[]
+        : groupByLabel
+        ? _labelGroups(roleSnapshot, hiddenInRepo)
+        : ([
+            for (final group in _chartGroups(roleSnapshot, hiddenInRepo))
+              (group: group, name: group.watch.name, labels: null, hover: null),
+          ]..sort(_byCount));
 
     return Material(
       color: cardBackground,
@@ -477,46 +471,67 @@ class IssueCard extends StatelessWidget {
                                 : 'No matching open issues',
                           ),
                         )
-                      : Row(
-                          children: [
-                            for (final (:group, :name, :label) in visible)
-                              Expanded(
-                                child: _MemberBar(
-                                  key: label == null
-                                      ? ValueKey(group.watch)
-                                      : ValueKey('label-bar-$label'),
-                                  group: group,
-                                  name: name,
-                                  shortenName: label == null,
-                                  maxCount: maxCount,
-                                  statusOrder: counts.keys,
-                                  showCounts: showCounts,
-                                  onTap: () {
-                                    // A label: its issues on GitHub, with
-                                    // the statuses and role it counts.
-                                    if (label != null) {
-                                      openRoleGitHub(
-                                        withLabelQuery(
-                                          IssueWatch(
-                                            repository,
-                                          ).urlWithoutStatuses(hiddenInRepo),
-                                          {label},
-                                        ),
-                                      );
-                                      return;
-                                    }
-                                    final watch = group.watch;
-                                    if (watch.assignee?.isNotEmpty == true) {
-                                      openGitHub(
-                                        watch.urlWithoutStatuses(hiddenInRepo),
-                                      );
-                                    } else {
-                                      onOpenGroup(watch, hiddenInRepo);
-                                    }
-                                  },
-                                ),
-                              ),
-                          ],
+                      // Label mode: as many bars as the width fits.
+                      : LayoutBuilder(
+                          builder: (context, constraints) {
+                            final bars = groupByLabel
+                                ? _fitLabelBars(visible, constraints.maxWidth)
+                                : visible;
+                            final maxCount = bars.fold(
+                              5,
+                              (int max, bar) =>
+                                  math.max(max, bar.group.count ?? 0),
+                            );
+                            return Row(
+                              children: [
+                                for (final (:group, :name, :labels, :hover)
+                                    in bars)
+                                  Expanded(
+                                    child: _MemberBar(
+                                      key: labels == null
+                                          ? ValueKey(group.watch)
+                                          : ValueKey('label-bar-$name'),
+                                      group: group,
+                                      name: name,
+                                      shortenName: labels == null,
+                                      hover: hover,
+                                      maxCount: maxCount,
+                                      statusOrder: counts.keys,
+                                      showCounts: showCounts,
+                                      onTap: () {
+                                        // A label (or Others' labels): its
+                                        // issues on GitHub, with the statuses
+                                        // and role it counts.
+                                        if (labels != null) {
+                                          openRoleGitHub(
+                                            withLabelQuery(
+                                              IssueWatch(
+                                                repository,
+                                              ).urlWithoutStatuses(
+                                                hiddenInRepo,
+                                              ),
+                                              labels,
+                                            ),
+                                          );
+                                          return;
+                                        }
+                                        final watch = group.watch;
+                                        if (watch.assignee?.isNotEmpty ==
+                                            true) {
+                                          openGitHub(
+                                            watch.urlWithoutStatuses(
+                                              hiddenInRepo,
+                                            ),
+                                          );
+                                        } else {
+                                          onOpenGroup(watch, hiddenInRepo);
+                                        }
+                                      },
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
                         ),
                 ),
               ),
@@ -594,13 +609,28 @@ class IssueCard extends StatelessWidget {
     );
   }
 
+  /// Most issues first, then by name.
+  static int _byCount(_Bar a, _Bar b) {
+    final byCount = (b.group.count ?? -1).compareTo(a.group.count ?? -1);
+    return byCount == 0
+        ? a.name.toLowerCase().compareTo(b.name.toLowerCase())
+        : byCount;
+  }
+
+  /// Label mode: each bar gets at least this much width; past what fits,
+  /// the smallest labels share one Others bar.
+  static const _minLabelBarWidth = 96.0;
+
+  /// Label mode shows at least this many bars (Others included), however
+  /// narrow, and at most [_maxLabelBars], however wide.
+  static const _minLabelBars = 5;
+  static const _maxLabelBars = 12;
+
   /// One bar per feature label on [issues] (already narrowed to the
-  /// toolbar's role) after the [hidden] statuses; an issue with several
-  /// counts in each. Basic labels (bug, S1, ios…) and No labels get none.
-  List<({WatchedIssues group, String name, String? label})> _labelGroups(
-    IssueSnapshot? issues,
-    Set<String> hidden,
-  ) {
+  /// toolbar's role) after the [hidden] statuses, most issues first; an
+  /// issue with several counts in each. Basic labels (bug, S1, ios…) and
+  /// No labels get none.
+  List<_Bar> _labelGroups(IssueSnapshot? issues, Set<String> hidden) {
     final byLabel = <String, List<GitHubIssue>>{};
     for (final issue
         in issues?.withoutStatuses(hidden).issues ?? const <GitHubIssue>[]) {
@@ -611,15 +641,47 @@ class IssueCard extends StatelessWidget {
     }
     return [
       for (final MapEntry(key: label, value: list) in byLabel.entries)
-        (
-          group: WatchedIssues(
-            repo.watch,
-            snapshot: IssueSnapshot(list),
-            failure: repo.failure,
-          ),
-          name: label,
-          label: label,
-        ),
+        _labelBar(label, list, {label}),
+    ]..sort(_byCount);
+  }
+
+  _Bar _labelBar(
+    String name,
+    List<GitHubIssue> list,
+    Set<String> labels, [
+    String? hover,
+  ]) => (
+    group: WatchedIssues(
+      repo.watch,
+      snapshot: IssueSnapshot(list),
+      failure: repo.failure,
+    ),
+    name: name,
+    labels: labels,
+    hover: hover,
+  );
+
+  /// [bars] (label mode, sorted) in [width]: as many as fit at
+  /// [_minLabelBarWidth] each ([_minLabelBars] to [_maxLabelBars]), the rest merged
+  /// into an Others bar at the end (each issue once), its hover listing
+  /// them. Others replaces at least two labels, never just one.
+  List<_Bar> _fitLabelBars(List<_Bar> bars, double width) {
+    final max = (width ~/ _minLabelBarWidth).clamp(
+      _minLabelBars,
+      _maxLabelBars,
+    );
+    if (bars.length <= max) return bars;
+    final rest = bars.sublist(max - 1);
+    return [
+      ...bars.take(max - 1),
+      _labelBar(
+        'Others',
+        {for (final other in rest) ...?other.group.snapshot?.issues}.toList(),
+        {for (final other in rest) ...?other.labels},
+        [
+          for (final other in rest) '${other.name} ${other.group.count}',
+        ].join('\n'),
+      ),
     ];
   }
 
@@ -665,6 +727,7 @@ class _MemberBar extends StatefulWidget {
     required this.group,
     required this.name,
     this.shortenName = true,
+    this.hover,
     required this.maxCount,
     required this.statusOrder,
     required this.onTap,
@@ -678,6 +741,10 @@ class _MemberBar extends StatefulWidget {
 
   /// A login may drop its surname when it doesn't fit; a label shrinks.
   final bool shortenName;
+
+  /// Label mode: what hovering the name shows (Others' labels); otherwise
+  /// the whole name, when it doesn't fit.
+  final String? hover;
   final int maxCount;
   final Iterable<String> statusOrder;
   final VoidCallback onTap;
@@ -763,8 +830,8 @@ class _MemberBarState extends State<_MemberBar> {
     ].join('\n');
     const labelStyle = TextStyle(fontWeight: FontWeight.w700, fontSize: 11);
 
-    // Described for screen readers only; no hover popup.
-    return Semantics(
+    // Described for screen readers only; no hover popup (label mode below).
+    final bar = Semantics(
       tooltip: tooltip,
       child: InkWell(
         onTap: widget.onTap,
@@ -851,13 +918,15 @@ class _MemberBarState extends State<_MemberBar> {
                   // shrinking; the same two-line height under every bar
                   // keeps them aligned.
                   if (!widget.shortenName) {
-                    return SizedBox(
+                    final text = '${widget.name} $countLabel';
+                    final style = labelStyle.copyWith(height: 1.15);
+                    final name = SizedBox(
                       height: 27,
                       child: Center(
                         child: Text.rich(
                           TextSpan(
                             children: [
-                              TextSpan(text: '${widget.name} $countLabel'),
+                              TextSpan(text: text),
                               if (group.error != null)
                                 const WidgetSpan(
                                   alignment: PlaceholderAlignment.middle,
@@ -874,10 +943,11 @@ class _MemberBarState extends State<_MemberBar> {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,
-                          style: labelStyle.copyWith(height: 1.15),
+                          style: style,
                         ),
                       ),
                     );
+                    return name;
                   }
                   // Fixed height keeps every bar's baseline aligned.
                   return SizedBox(
@@ -917,6 +987,29 @@ class _MemberBarState extends State<_MemberBar> {
           ],
         ),
       ),
+    );
+    if (widget.shortenName) return bar;
+    // Label mode: hovering anywhere on the bar shows the whole name when
+    // it's cut short (Others: the labels it holds).
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final text = '${widget.name} ${count?.toString() ?? '—'}';
+        final painter = TextPainter(
+          text: TextSpan(
+            text: text,
+            style: DefaultTextStyle.of(
+              context,
+            ).style.merge(labelStyle.copyWith(height: 1.15)),
+          ),
+          maxLines: 2,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout(maxWidth: constraints.maxWidth - 4);
+        final cut = painter.didExceedMaxLines;
+        painter.dispose();
+        final hover = widget.hover ?? (cut ? text : null);
+        return hover == null ? bar : _CursorTooltip(message: hover, child: bar);
+      },
     );
   }
 }
@@ -1161,4 +1254,86 @@ class _SegmentCount extends StatelessWidget {
             ),
           ),
   );
+}
+
+/// A tooltip that follows the mouse: shown while it's over [child], just
+/// below-right of the pointer (kept inside the window), styled like
+/// Material's.
+class _CursorTooltip extends StatefulWidget {
+  const _CursorTooltip({required this.message, required this.child});
+
+  final String message;
+  final Widget child;
+
+  @override
+  State<_CursorTooltip> createState() => _CursorTooltipState();
+}
+
+class _CursorTooltipState extends State<_CursorTooltip> {
+  final _portal = OverlayPortalController();
+
+  /// The pointer, in the overlay's coordinates.
+  Offset _pointer = Offset.zero;
+
+  void _follow(PointerEvent event) {
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+    setState(() => _pointer = overlay.globalToLocal(event.position));
+    if (!_portal.isShowing) _portal.show();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return OverlayPortal(
+      controller: _portal,
+      overlayChildBuilder: (context) => IgnorePointer(
+        child: CustomSingleChildLayout(
+          delegate: _CursorTooltipLayout(_pointer),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: scheme.inverseSurface,
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(
+              widget.message,
+              style: TextStyle(color: scheme.onInverseSurface, fontSize: 12),
+            ),
+          ),
+        ),
+      ),
+      child: MouseRegion(
+        onEnter: _follow,
+        onHover: _follow,
+        onExit: (_) => _portal.hide(),
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+/// Puts the tooltip below-right of [pointer], flipped or nudged to stay
+/// inside the window.
+class _CursorTooltipLayout extends SingleChildLayoutDelegate {
+  const _CursorTooltipLayout(this.pointer);
+
+  final Offset pointer;
+
+  static const _gap = Offset(12, 18);
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size size, Size child) {
+    var x = pointer.dx + _gap.dx;
+    var y = pointer.dy + _gap.dy;
+    if (x + child.width > size.width) x = size.width - child.width - 4;
+    if (y + child.height > size.height) y = pointer.dy - child.height - 6;
+    return Offset(x.clamp(4, size.width), y.clamp(4, size.height));
+  }
+
+  @override
+  bool shouldRelayout(_CursorTooltipLayout old) => old.pointer != pointer;
 }
