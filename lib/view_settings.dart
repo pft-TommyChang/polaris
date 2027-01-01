@@ -27,6 +27,19 @@ enum TeamRole {
   ];
 }
 
+/// Setting → Menu Bar's mode: [off] hides Polaris' menu bar item; [simple]
+/// shows only the counters above 0 (Polaris' star when they're all 0);
+/// [full] every picked counter, 0 too.
+enum MenuBarMode {
+  off('Off'),
+  simple('Simple'),
+  full('Full');
+
+  const MenuBarMode(this.label);
+
+  final String label;
+}
+
 /// Display preferences from the Settings page, saved in `view.json`.
 class ViewSettings {
   const ViewSettings({
@@ -39,7 +52,7 @@ class ViewSettings {
     this.role,
     this.menuBar = defaultMenuBar,
     this.menuBarSpacing = defaultMenuBarSpacing,
-    this.menuBarCompact = true,
+    this.menuBarMode = MenuBarMode.simple,
     this.menuBarMentions = true,
     this.alwaysOnTop = false,
     this.notificationsOn = true,
@@ -72,7 +85,12 @@ class ViewSettings {
       final num spacing => spacing.toDouble().clamp(0, maxMenuBarSpacing),
       _ => defaultMenuBarSpacing,
     },
-    menuBarCompact: json['menuBarCompact'] != false,
+    menuBarMode:
+        MenuBarMode.values.asNameMap()[json['menuBarMode']] ??
+        // Saved before the modes: Compact off was Full.
+        (json['menuBarCompact'] == false
+            ? MenuBarMode.full
+            : MenuBarMode.simple),
     menuBarMentions: json['menuBarMentions'] != false,
     alwaysOnTop: json['alwaysOnTop'] == true,
     notificationsOn: json['notificationsOn'] != false,
@@ -162,13 +180,12 @@ class ViewSettings {
   static const defaultMenuBarSpacing = 6.0;
   static const maxMenuBarSpacing = 20.0;
 
-  /// Setting → Menu Bar → Compact (the default): of the [menuBar]
-  /// counters only those above 0, and Polaris' star when they're all 0.
-  final bool menuBarCompact;
+  /// Setting → Menu Bar's Off / Simple (the default) / Full.
+  final MenuBarMode menuBarMode;
 
   /// Setting → Menu Bar → Mentions (the default): an @ and the unread
   /// mentions' count in the toolbar and the menu bar, like the counters
-  /// (Compact, menu bar only: above 0).
+  /// (Simple, menu bar only: above 0).
   final bool menuBarMentions;
 
   /// The window floats above other apps' windows (Setting, a card's
@@ -232,7 +249,7 @@ class ViewSettings {
     TeamRole? Function()? role,
     Set<WorkKind>? menuBar,
     double? menuBarSpacing,
-    bool? menuBarCompact,
+    MenuBarMode? menuBarMode,
     bool? menuBarMentions,
     bool? alwaysOnTop,
     bool? notificationsOn,
@@ -249,7 +266,7 @@ class ViewSettings {
     role: role == null ? this.role : role(),
     menuBar: menuBar ?? this.menuBar,
     menuBarSpacing: menuBarSpacing ?? this.menuBarSpacing,
-    menuBarCompact: menuBarCompact ?? this.menuBarCompact,
+    menuBarMode: menuBarMode ?? this.menuBarMode,
     menuBarMentions: menuBarMentions ?? this.menuBarMentions,
     alwaysOnTop: alwaysOnTop ?? this.alwaysOnTop,
     notificationsOn: notificationsOn ?? this.notificationsOn,
@@ -286,7 +303,7 @@ class ViewSettings {
         if (menuBar.contains(kind)) kind.name,
     ],
     'menuBarSpacing': menuBarSpacing,
-    'menuBarCompact': menuBarCompact,
+    'menuBarMode': menuBarMode.name,
     'menuBarMentions': menuBarMentions,
     'alwaysOnTop': alwaysOnTop,
     'notificationsOn': notificationsOn,
@@ -312,7 +329,7 @@ class ViewSettings {
       other.role == role &&
       setEquals(other.menuBar, menuBar) &&
       other.menuBarSpacing == menuBarSpacing &&
-      other.menuBarCompact == menuBarCompact &&
+      other.menuBarMode == menuBarMode &&
       other.menuBarMentions == menuBarMentions &&
       other.alwaysOnTop == alwaysOnTop &&
       other.notificationsOn == notificationsOn &&
@@ -338,7 +355,7 @@ class ViewSettings {
     role,
     Object.hashAllUnordered(menuBar),
     menuBarSpacing,
-    menuBarCompact,
+    menuBarMode,
     menuBarMentions,
     alwaysOnTop,
     notificationsOn,

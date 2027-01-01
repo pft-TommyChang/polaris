@@ -763,8 +763,11 @@ void main() {
 
     await toggle(WorkKind.createdPrs);
     expect(store.viewSettings?.menuBar, WorkKind.values.toSet());
-    // Compact (the default): picked, but at 0 it stays out of the bar.
-    expect(store.viewSettings?.menuBarCompact ?? true, isTrue);
+    // Simple (the default): picked, but at 0 it stays out of the bar.
+    expect(
+      store.viewSettings?.menuBarMode ?? MenuBarMode.simple,
+      MenuBarMode.simple,
+    );
     expect(entry('createdPrs'), containsPair('inBar', false));
 
     // All at 0: just the star.
@@ -780,30 +783,40 @@ void main() {
     }
     expect(star, isTrue);
 
-    // Compact off: every picked counter, even at 0; no star.
+    // Full: every picked counter, even at 0; no star.
     await tester.tap(find.byIcon(Icons.settings));
     await tester.pumpAndSettle();
-    final compact = find.byKey(const ValueKey('setting-menu-bar-compact'));
-    await tester.scrollUntilVisible(
-      compact,
-      100,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.ensureVisible(compact);
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(
-        of: compact,
-        matching: find.byWidgetPredicate(
-          (widget) => widget is Switch || widget is CupertinoSwitch,
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(store.viewSettings?.menuBarCompact, isFalse);
+    Future<void> mode(MenuBarMode mode) async {
+      final segment = find.byKey(
+        ValueKey('setting-menu-bar-mode-${mode.name}'),
+      );
+      await tester.scrollUntilVisible(
+        segment,
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(segment);
+      await tester.pumpAndSettle();
+      await tester.tap(segment);
+      await tester.pumpAndSettle();
+    }
+
+    await mode(MenuBarMode.full);
+    expect(store.viewSettings?.menuBarMode, MenuBarMode.full);
     expect(entry('createdPrs'), containsPair('inBar', true));
     expect(star, isFalse);
 
+    // Off: nothing in the bar, no star; the counters' switches disabled.
+    await mode(MenuBarMode.off);
+    expect(store.viewSettings?.menuBarMode, MenuBarMode.off);
+    for (final kind in WorkKind.values) {
+      expect(entry(kind.name), containsPair('inBar', false));
+    }
+    expect(star, isFalse);
+    await toggle(WorkKind.createdPrs);
+    expect(store.viewSettings?.menuBar, WorkKind.values.toSet());
+
+    await mode(MenuBarMode.full);
     for (final kind in WorkKind.values) {
       await toggle(kind);
     }

@@ -479,9 +479,50 @@ class _SettingsPageState extends State<SettingsPage> {
       SettingsSection(
         title: const Text('Menu Bar'),
         tiles: [
+          // Off / Simple / Full; Off hides the item and disables the rest.
+          SettingsTile(
+            key: const ValueKey('setting-menu-bar-mode'),
+            leading: const Icon(Icons.menu_open),
+            // No title: the section is already Menu Bar, and the three
+            // choices get the row's whole width (a title beside them wraps).
+            title: SegmentedButton<MenuBarMode>(
+              showSelectedIcon: false,
+              expandedInsets: EdgeInsets.zero,
+              style: ButtonStyle(
+                visualDensity: VisualDensity.compact,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                padding: const WidgetStatePropertyAll(
+                  EdgeInsets.symmetric(horizontal: 8),
+                ),
+                textStyle: const WidgetStatePropertyAll(
+                  TextStyle(fontSize: 12),
+                ),
+              ),
+              segments: [
+                for (final mode in MenuBarMode.values)
+                  ButtonSegment(
+                    value: mode,
+                    label: Text(
+                      mode.label,
+                      key: ValueKey('setting-menu-bar-mode-${mode.name}'),
+                    ),
+                    tooltip: switch (mode) {
+                      MenuBarMode.off => 'No menu bar item',
+                      MenuBarMode.simple =>
+                        'Only counts above 0; a star when all are 0',
+                      MenuBarMode.full => 'Every picked count, 0 too',
+                    },
+                  ),
+              ],
+              selected: {value.menuBarMode},
+              onSelectionChanged: (picked) =>
+                  _update(value.copyWith(menuBarMode: picked.single)),
+            ),
+          ),
           for (final kind in WorkKind.values)
             SettingsTile.switchTile(
               key: ValueKey('setting-menu-bar-${kind.name}'),
+              enabled: value.menuBarMode != MenuBarMode.off,
               leading: WorkIcon(
                 kind,
                 color: WorkCounters.colorOf(kind, Theme.of(context).brightness),
@@ -514,6 +555,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           SettingsTile.switchTile(
             key: const ValueKey('setting-menu-bar-mentions'),
+            enabled: value.menuBarMode != MenuBarMode.off,
             leading: Icon(
               Icons.alternate_email,
               size: 18,
@@ -534,28 +576,9 @@ class _SettingsPageState extends State<SettingsPage> {
             initialValue: value.menuBarMentions,
             onToggle: (show) => _update(value.copyWith(menuBarMentions: show)),
           ),
-          SettingsTile.switchTile(
-            key: const ValueKey('setting-menu-bar-compact'),
-            leading: const Icon(Icons.compress),
-            // Detail inside the title, like the counters above.
-            title: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Compact'),
-                Text(
-                  'Only counts above 0; a star when all are 0',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-            initialValue: value.menuBarCompact,
-            onToggle: (compact) =>
-                _update(value.copyWith(menuBarCompact: compact)),
-          ),
           SettingsTile(
             key: const ValueKey('setting-menu-bar-spacing-tile'),
+            enabled: value.menuBarMode != MenuBarMode.off,
             leading: const Icon(Icons.space_bar),
             title: Row(
               children: [
@@ -566,8 +589,10 @@ class _SettingsPageState extends State<SettingsPage> {
                     max: ViewSettings.maxMenuBarSpacing,
                     divisions: ViewSettings.maxMenuBarSpacing.round(),
                     value: value.menuBarSpacing,
-                    onChanged: (spacing) =>
-                        _update(value.copyWith(menuBarSpacing: spacing)),
+                    onChanged: value.menuBarMode != MenuBarMode.off
+                        ? (spacing) =>
+                              _update(value.copyWith(menuBarSpacing: spacing))
+                        : null,
                   ),
                 ),
               ],

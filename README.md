@@ -113,7 +113,7 @@ Issue 的狀態應該跟負責人的角色一致：In review 該在 QA 手上驗
 | Always on Top | 視窗永遠在其他 App 視窗上方。卡片右鍵選單、選單列圖示的選單也可以切換，三處同步 |
 | Launch at Login | 登入 macOS 時自動開啟 Polaris（預設關閉，需要 macOS 13 以上）。與「系統設定 → 一般 → 登入項目」同步；若曾在系統設定裡關掉，打開時會跳到系統設定請你允許 |
 | Status | 要顯示哪些狀態的 Issue，預設全部顯示 |
-| Menu Bar | 哪些數字要顯示，工具列和 macOS 選單列同步（點選單列圖示的選單一律全部列出）：Assigned Issues（指派給你的 Issue）、Action Required（指派給你或等你 Review 的 PR）、My PRs（你開的 PR，預設關）、**Mentions**（紫色 @ 與未讀 mention 數，預設開）。全部關閉就不顯示選單列圖示。**Compact**（預設開）：只顯示不為 0 的項目，全部是 0 時只顯示一顆北極星 |
+| Menu Bar | 最上面三選一：**Off** 不顯示選單列圖示（下面的設定全部停用）；**Simple**（預設）只顯示不為 0 的項目，全部是 0 時只顯示一顆北極星；**Full** 勾選的項目都顯示，0 也顯示。下面選哪些數字要顯示，工具列和 macOS 選單列同步（點選單列圖示的選單一律全部列出）：Assigned Issues（指派給你的 Issue）、Action Required（指派給你或等你 Review 的 PR）、My PRs（你開的 PR，預設關）、**Mentions**（紫色 @ 與未讀 mention 數，預設開）。全部關閉也不顯示選單列圖示 |
 | Refresh Time | 自動更新間隔：5 / 10 / 30 / 60 分鐘，或關閉。預設 10 分鐘 |
 | Card Height | 卡片高度 |
 | Chart Counts | 在長條圖上顯示數字（預設開啟） |

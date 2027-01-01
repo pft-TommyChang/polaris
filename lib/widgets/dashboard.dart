@@ -423,25 +423,33 @@ class _DashboardState extends State<Dashboard> {
   String? _menuBarShown;
 
   /// Mirrors the work counters into the macOS menu bar (Setting → Menu Bar
-  /// picks which show there; its menu lists all three). Compact: only the
-  /// picked ones above 0, or Polaris' star when they're all 0.
+  /// picks which show there; its menu lists all three). Simple: only the
+  /// picked ones above 0, or Polaris' star when they're all 0. Off: no
+  /// menu bar item.
   void _syncMenuBar() {
     final settings = widget.settings.value;
+    final mode = settings.menuBarMode;
     final picked = settings.menuBar;
-    final inBar = settings.menuBarCompact
-        ? {
-            for (final kind in picked)
-              if ((_work.count(kind) ?? 0) > 0) kind,
-          }
-        : picked;
+    final inBar = switch (mode) {
+      MenuBarMode.off => const <WorkKind>{},
+      MenuBarMode.simple => {
+        for (final kind in picked)
+          if ((_work.count(kind) ?? 0) > 0) kind,
+      },
+      MenuBarMode.full => picked,
+    };
     final allMentions = _work.mentions;
     // Setting → Menu Bar → Mentions: @ N in the bar, like the counters
-    // (Compact: only above 0).
+    // (Simple: only above 0).
     final mentionsInBar =
         settings.menuBarMentions &&
-        (!settings.menuBarCompact || allMentions.isNotEmpty);
+        switch (mode) {
+          MenuBarMode.off => false,
+          MenuBarMode.simple => allMentions.isNotEmpty,
+          MenuBarMode.full => true,
+        };
     final star =
-        settings.menuBarCompact &&
+        mode == MenuBarMode.simple &&
         (picked.isNotEmpty || settings.menuBarMentions) &&
         inBar.isEmpty &&
         !mentionsInBar;
