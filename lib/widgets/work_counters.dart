@@ -395,7 +395,6 @@ class _MentionRow extends StatelessWidget {
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
     final detail = [
-      if (mention.isTeam) 'Team',
       if (comment != null && comment.author.isNotEmpty) '@${comment.author}',
       if (snippet != null && snippet.isNotEmpty) snippet,
     ].join(' · ');

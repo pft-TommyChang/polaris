@@ -44,7 +44,6 @@ class ViewSettings {
     this.alwaysOnTop = false,
     this.notificationsOn = true,
     this.notify = defaultNotify,
-    this.teamMentions = false,
     this.autoUpdate = true,
     this.skippedVersion,
   });
@@ -80,12 +79,14 @@ class ViewSettings {
     notify: switch (json['notify']) {
       final List<dynamic> names => {
         for (final name in names) ?NotifyKind.values.asNameMap()[name],
-        // Saved before Mentions existed: on, like a fresh install.
-        if (!json.containsKey('teamMentions')) NotifyKind.mentions,
+        // Saved before Mentions existed: on, like a fresh install. Saves
+        // since carry notifyMentions (or the old teamMentions).
+        if (!json.containsKey('notifyMentions') &&
+            !json.containsKey('teamMentions'))
+          NotifyKind.mentions,
       },
       _ => defaultNotify,
     },
-    teamMentions: json['teamMentions'] == true,
     autoUpdate: json['autoUpdate'] != false,
     skippedVersion: switch (json['skippedVersion']) {
       final String version when version.isNotEmpty => version,
@@ -193,10 +194,6 @@ class ViewSettings {
   /// the kinds that notify; none (or notifications off), no badge.
   Set<NotifyKind> get badge => notificationsOn ? notify : const {};
 
-  /// Setting → Notifications → Team Mentions: an @org/team I'm in counts
-  /// as a mention too. Off by default: those @ a whole team at once.
-  final bool teamMentions;
-
   /// Setting → About → Auto Update (the default): checks for a newer
   /// release shortly after launch and daily, and asks to install it.
   final bool autoUpdate;
@@ -240,7 +237,6 @@ class ViewSettings {
     bool? alwaysOnTop,
     bool? notificationsOn,
     Set<NotifyKind>? notify,
-    bool? teamMentions,
     bool? autoUpdate,
     String? Function()? skippedVersion,
   }) => ViewSettings(
@@ -258,7 +254,6 @@ class ViewSettings {
     alwaysOnTop: alwaysOnTop ?? this.alwaysOnTop,
     notificationsOn: notificationsOn ?? this.notificationsOn,
     notify: notify ?? this.notify,
-    teamMentions: teamMentions ?? this.teamMentions,
     autoUpdate: autoUpdate ?? this.autoUpdate,
     skippedVersion: skippedVersion == null
         ? this.skippedVersion
@@ -299,7 +294,8 @@ class ViewSettings {
       for (final kind in NotifyKind.values)
         if (notify.contains(kind)) kind.name,
     ],
-    'teamMentions': teamMentions,
+    // Marks a save that knows Mentions (see fromJson's notify).
+    'notifyMentions': true,
     'autoUpdate': autoUpdate,
     'skippedVersion': ?skippedVersion,
   };
@@ -321,7 +317,6 @@ class ViewSettings {
       other.alwaysOnTop == alwaysOnTop &&
       other.notificationsOn == notificationsOn &&
       setEquals(other.notify, notify) &&
-      other.teamMentions == teamMentions &&
       other.autoUpdate == autoUpdate &&
       other.skippedVersion == skippedVersion;
 
@@ -348,7 +343,6 @@ class ViewSettings {
     alwaysOnTop,
     notificationsOn,
     Object.hashAllUnordered(notify),
-    teamMentions,
     autoUpdate,
     skippedVersion,
   );

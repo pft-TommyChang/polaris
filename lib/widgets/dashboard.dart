@@ -121,8 +121,6 @@ class _DashboardState extends State<Dashboard> {
     _syncDockBadge();
     _work.onNew = _notifyWork;
     _work.onMentions = _notifyMentions;
-    _followTeamMentions();
-    widget.settings.addListener(_followTeamMentions);
     widget.monitor.onNewUnassigned = _notifyNewIssues;
     onNotificationOpen(_openNotification);
     onMenuBarCheckUpdates(_checkForUpdates);
@@ -145,7 +143,6 @@ class _DashboardState extends State<Dashboard> {
     widget.settings.removeListener(_syncMenuBar);
     widget.monitor.removeListener(_syncMenuBar);
     widget.settings.removeListener(_syncDockBadge);
-    widget.settings.removeListener(_followTeamMentions);
     widget.monitor.removeListener(_followUnassigned);
     _seenUnassigned.dispose();
     onMenuBarOpen(null);
@@ -194,10 +191,6 @@ class _DashboardState extends State<Dashboard> {
     _recheckWork = true;
     openGitHubLink(context, widget.github, kind.url(login));
   }
-
-  /// Setting → Notifications → Team Mentions: whether @org/team ones list.
-  void _followTeamMentions() =>
-      _work.teamMentions = widget.settings.value.teamMentions;
 
   /// Opens [mention] on GitHub (at its latest comment) and marks it read
   /// there, so it leaves the @ list (and GitHub's inbox).
@@ -363,7 +356,6 @@ class _DashboardState extends State<Dashboard> {
     postNotification(
       title: switch (single) {
         null => '${mentions.length} new mentions',
-        _ when single.isTeam => 'Your team was mentioned',
         _ when author != null && author.isNotEmpty => '@$author mentioned you',
         _ => 'You were mentioned',
       },
@@ -492,7 +484,6 @@ class _DashboardState extends State<Dashboard> {
           title: mention.thread.title,
           detail: [
             mention.place,
-            if (mention.isTeam) 'Team',
             if (mention.comment?.author case final author?
                 when author.isNotEmpty)
               '@$author',

@@ -100,7 +100,7 @@ Issue 的狀態應該跟負責人的角色一致：In review 該在 QA 手上驗
   - 藍色 PR 圖示 **Created PRs**：你開的 PR
 
   滑鼠移上去會顯示名稱，點一下在 GitHub 打開。前兩個有新項目時圖示會出現紅點，點開後消失（項目關閉或被移走不會亮紅點）。每次更新時一起重查。
-- 三個數字後面的紫色 **@ N** 是未讀的 mention（有人在 Issue 或 PR 裡 @你），0 也顯示，有未讀時出現紅點。點一下列出這些 mention（最新在上，標題最多兩行，下面是誰說了什麼）；點其中一則會直接開到那則留言，並在 GitHub 標成已讀，從清單消失。清單底部有 **Mark All as Read** 和 **Open Mentions on GitHub**。在 GitHub 網頁或手機上讀過的，約一分鐘內這裡也會消失。只有最新留言真的 @你 時才發通知，之後的一般回覆只安靜列在清單裡；@team 預設不算（Setting → Notifications → **Team Mentions**）。
+- 三個數字後面的紫色 **@ N** 是未讀的 mention（有人在 Issue 或 PR 裡 @你），0 也顯示，有未讀時出現紅點。點一下列出這些 mention（最新在上，標題最多兩行，下面是誰說了什麼）；點其中一則會直接開到那則留言，並在 GitHub 標成已讀，從清單消失。清單底部有 **Mark All as Read** 和 **Open Mentions on GitHub**。在 GitHub 網頁或手機上讀過的，約一分鐘內這裡也會消失。只有最新留言真的 @你 時才發通知，之後的一般回覆只安靜列在清單裡；@team（整個團隊被 @）不算。
 - macOS 選單列也會顯示同樣這些數字，紅點相同。點選單列圖示會列出三種數字和 **Mentions of Me**（未讀 mention 數，0 也顯示），點任一項在 GitHub 打開；有未讀 mention 時下面多一段 **Mentions**（最多 10 則，點一則開啟並標已讀，另有 **Mark All as Read**）；**Open Polaris** 叫出視窗。
 - 右上角的角色按鈕（**RD** / **QA** / **PM** / **All**）決定卡片要看誰的 Issue：選 RD 時，長條圖、總數和底部標籤只算 assignee 裡有 RD team 成員的 Issue，長條也只顯示 RD 的人；All 是全部。點一下就套用，會記住你的選擇。各角色是哪些 team 在 Setting → Teams 設定。紅色徽章（未指派）和 ⚠ 不受角色影響。
 - 右上角按 ⟳ 或 **⌘R** 立即更新；外圈會隨著距離下次自動更新的時間填滿。
@@ -118,7 +118,7 @@ Issue 的狀態應該跟負責人的角色一致：In review 該在 QA 手上驗
 | Card Height | 卡片高度 |
 | Chart Counts | 在長條圖上顯示數字（預設開啟） |
 | Teams | 各角色對應的 GitHub team（格式 `organization/team`，可以多個）。預設 RD：`perfect-corp/app-ap`、`perfect-corp/app-ai`；PM：`perfect-corp/pm`；QA：`perfect-corp/qa`。工具列的角色按鈕會用到；QA、RD 也用在 Assignee check |
-| Notifications | 紅點亮起時發 macOS 通知，並計入 Dock 圖示的紅色數字（還沒看過的新項目數，為 0 時消失；通知與徽章同一個開關，同開同關）。總開關之下分兩類個別開關：**Personal**（Assigned Issues、Action Required 有新項目、新的 Mentions；**Team Mentions** 決定 @team 是否也算 mention，預設關閉）與 **Watched Repos**（監控的 Repo 出現新的未指派 Issue，即卡片紅色徽章增加）。預設開啟、只開 Personal。點通知會在 GitHub 開啟該項目，個人類的紅點同時消失。徽章上，Assigned Issues、Action Required 點開看過後減少，Mentions 讀過後減少，New Issues 點卡片紅色徽章或通知後歸 0。**Send Test Notification** 不受開關影響，可測試通知是否被 macOS 允許；被封鎖時可直接打開系統設定。**Show Test Badge** 也不受開關影響，在 Dock 圖示上顯示範例數字 8 約 5 秒 |
+| Notifications | 紅點亮起時發 macOS 通知，並計入 Dock 圖示的紅色數字（還沒看過的新項目數，為 0 時消失；通知與徽章同一個開關，同開同關）。總開關之下分兩類個別開關：**Personal**（Assigned Issues、Action Required 有新項目、新的 Mentions，@team 不算）與 **Watched Repos**（監控的 Repo 出現新的未指派 Issue，即卡片紅色徽章增加）。預設開啟、只開 Personal。點通知會在 GitHub 開啟該項目，個人類的紅點同時消失。徽章上，Assigned Issues、Action Required 點開看過後減少，Mentions 讀過後減少，New Issues 點卡片紅色徽章或通知後歸 0。**Send Test Notification** 不受開關影響，可測試通知是否被 macOS 允許；被封鎖時可直接打開系統設定。**Show Test Badge** 也不受開關影響，在 Dock 圖示上顯示範例數字 8 約 5 秒 |
 | Check for updates | 在 About 區：向 GitHub 查最新版本。有新版時按 **Install update**，Polaris 會自動下載、核對 SHA-256、替換並重新啟動，不會再出現「無法驗證開發者」的警告（透過 `gh` 下載，macOS 不會標記為網路下載）。Polaris.app 需要放在「應用程式」等可寫入的資料夾；失敗時可按 **Open release page** 手動下載。Polaris 開啟約 5 秒後及之後每天也會自動檢查，有新版就跳出同一個視窗詢問；按 **Skip This Version** 後不會再為這一版自動詢問（手動 Check for updates 仍會顯示），更新的版本出來時會再問 |
 | Auto Update | 在 About 區，預設開啟：開啟後及每天自動檢查新版並詢問是否升級；關掉後只有手動 Check for updates 才會檢查 |
 | Reset to Defaults | 在 About 區：確認後把 Setting 裡的設定全部恢復成剛安裝時的樣子（Status 也恢復成全部顯示）。監控的 Repo、工具列的角色選擇、Launch at Login 不受影響 |

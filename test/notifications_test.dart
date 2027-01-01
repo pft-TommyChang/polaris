@@ -82,7 +82,6 @@ void main() {
     });
     expect(old.notify, {NotifyKind.assignedIssues, NotifyKind.mentions});
     expect(old.badge, {NotifyKind.assignedIssues, NotifyKind.mentions});
-    expect(old.teamMentions, isFalse);
     final off = ViewSettings.fromJson(old.copyWith(notify: {}).toJson());
     expect(off.notify, isEmpty);
     expect(off.badge, isEmpty);

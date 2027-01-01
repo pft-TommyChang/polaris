@@ -68,10 +68,11 @@ class MyWork extends ChangeNotifier {
   /// already unread at launch or a change of account.
   void Function(String login, List<Mention> mentions)? onMentions;
 
-  /// Unread @mentions, newest first (team ones only with [teamMentions]).
+  /// Unread @mentions of me, newest first (not an @team I'm in: those
+  /// @ a whole team at once).
   List<Mention> get mentions => [
     for (final mention in _mentions)
-      if (teamMentions || !mention.isTeam) mention,
+      if (!mention.isTeam) mention,
   ];
   var _mentions = <Mention>[];
 
@@ -79,15 +80,6 @@ class MyWork extends ChangeNotifier {
   /// (until then the @ counter shows –).
   bool get mentionsLoaded => _mentionsLoaded;
   bool _mentionsLoaded = false;
-
-  /// Setting → Notifications → Team Mentions.
-  bool get teamMentions => _teamMentions;
-  bool _teamMentions = false;
-  set teamMentions(bool on) {
-    if (on == _teamMentions) return;
-    _teamMentions = on;
-    _notify();
-  }
 
   /// Latest comments already read, by thread and its update time.
   final _comments = <String, GitHubComment>{};
