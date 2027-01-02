@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:io';
 import 'dart:async';
 
 import 'dart:ui' as ui;
@@ -12,6 +14,7 @@ import '../my_work.dart';
 import '../native_window.dart';
 import '../role_teams.dart';
 import '../seen_unassigned.dart';
+import '../label_table.dart';
 import '../view_settings.dart';
 import '../watch_store.dart';
 import 'account_chip.dart';
@@ -813,6 +816,77 @@ class _DashboardState extends State<Dashboard> {
     ]);
   }
 
+  /// A card's labels by person as a local HTML page, opened in the
+  /// browser: its issues (its labels and statuses applied) for every team,
+  /// people grouped RD, PM, QA; each count opens the same issues on GitHub.
+  Future<void> _openLabelTable(
+    IssueWatch watch,
+    WatchedIssues repo,
+    Set<String> hiddenStatuses,
+  ) async {
+    final toast = toaster(context);
+    final labelFilter = watch.labels;
+    final issues = repo.withLabels(labelFilter).snapshot?.issues ?? const [];
+    final hidden = hiddenStatuses.intersection({
+      for (final issue in issues) issue.status ?? '',
+    });
+    final title = '${watch.repoName} · Open Issues';
+    // What's counted, under the title.
+    final subtitle = [
+      'By label and assignee',
+      watch.labelsLabel,
+      if (hidden.isNotEmpty)
+        'Hiding ${[for (final status in hidden) status.statusLabel].join(', ')}',
+    ].join(' · ');
+    // The page starts in the app's look (Setting → Theme, as shown now).
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final table = LabelTable.build(
+      title: title,
+      subtitle: subtitle,
+      issues: [
+        for (final issue in issues)
+          if (!hidden.contains(issue.status ?? '')) issue,
+      ],
+      teams: {
+        for (final role in TeamRole.values) role: _roleTeams.members(role),
+      },
+      urlFor: ({login, label, without}) {
+        final url = IssueWatch(
+          watch.repository,
+          login,
+        ).urlWithoutStatuses(hidden);
+        final terms = [
+          url.queryParameters['q'] ?? '',
+          if (label != null) 'label:${jsonEncode(label)}',
+          // No label: none of the table's feature labels.
+          for (final name in (without ?? const <String>{}).toList()..sort())
+            '-label:${jsonEncode(name)}',
+        ];
+        return withLabelQuery(
+          url.replace(
+            queryParameters: {...url.queryParameters, 'q': terms.join(' ')},
+          ),
+          labelFilter,
+        );
+      },
+    );
+    try {
+      // One page per card, rewritten each time: always the latest numbers.
+      final directory = Directory('${Directory.systemTemp.path}/polaris');
+      await directory.create(recursive: true);
+      final name = [
+        watch.repository,
+        ...?watch.labels?.toList()?..sort(),
+      ].join('-').replaceAll(RegExp(r'[^A-Za-z0-9_.-]+'), '_');
+      final file = File('${directory.path}/$name-labels.html');
+      await file.writeAsString(table.toHtml(dark: dark));
+      final result = await Process.run('/usr/bin/open', [file.path]);
+      if (result.exitCode != 0) toast("Couldn't open the table");
+    } on Exception {
+      toast("Couldn't open the table");
+    }
+  }
+
   /// One watch card.
   Widget _buildCard(
     BuildContext context,
@@ -844,6 +918,8 @@ class _DashboardState extends State<Dashboard> {
             cardHeight: widget.settings.value.cardHeight,
             showCounts: widget.settings.value.showCounts,
             groupByLabel: widget.settings.value.groupByLabel,
+            onOpenLabelTable: () =>
+                _openLabelTable(watch, repoResult, hiddenStatuses),
             onLabelMenu: (label) =>
                 _showCardMenu(_indexOf(watch), cardKey, label: label),
             repo: repoResult.withLabels(labelFilter),

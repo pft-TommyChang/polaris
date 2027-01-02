@@ -9,7 +9,13 @@ export 'notify_kind.dart';
 /// Who's who on GitHub (Setting → Teams): each role is one or more teams,
 /// given as "org/team-slug".
 enum TeamRole {
-  rd('RD', ['perfect-corp/app-ap', 'perfect-corp/app-ai']),
+  rd('RD', [
+    'perfect-corp/app-ap',
+    'perfect-corp/app-ai',
+    'perfect-corp/ai-at',
+    'perfect-corp/mt',
+    'perfect-corp/server',
+  ]),
   pm('PM', ['perfect-corp/pm']),
   qa('QA', ['perfect-corp/qa']);
 

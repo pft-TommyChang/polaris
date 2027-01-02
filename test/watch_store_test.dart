@@ -72,6 +72,9 @@ void main() {
     expect(defaults.teamsFor(TeamRole.rd), [
       'perfect-corp/app-ap',
       'perfect-corp/app-ai',
+      'perfect-corp/ai-at',
+      'perfect-corp/mt',
+      'perfect-corp/server',
     ]);
     expect(defaults.teamsFor(TeamRole.pm), ['perfect-corp/pm']);
     expect(defaults.teamsFor(TeamRole.qa), ['perfect-corp/qa']);
