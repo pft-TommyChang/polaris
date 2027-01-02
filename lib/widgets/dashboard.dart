@@ -14,6 +14,7 @@ import '../my_work.dart';
 import '../native_window.dart';
 import '../role_teams.dart';
 import '../seen_unassigned.dart';
+import '../issue_list_html.dart';
 import '../label_table.dart';
 import '../view_settings.dart';
 import '../watch_store.dart';
@@ -22,7 +23,6 @@ import 'context_menu.dart';
 import 'github_help.dart';
 import 'github_link.dart';
 import 'issue_card.dart';
-import 'issue_list_page.dart';
 import 'refresh_control.dart';
 import 'assignee_check_page.dart';
 import 'settings_page.dart';
@@ -870,21 +870,90 @@ class _DashboardState extends State<Dashboard> {
         );
       },
     );
-    try {
-      // One page per card, rewritten each time: always the latest numbers.
-      final directory = Directory('${Directory.systemTemp.path}/polaris');
-      await directory.create(recursive: true);
-      final name = [
-        watch.repository,
-        ...?watch.labels?.toList()?..sort(),
-      ].join('-').replaceAll(RegExp(r'[^A-Za-z0-9_.-]+'), '_');
-      final file = File('${directory.path}/$name-labels.html');
-      await file.writeAsString(table.toHtml(dark: dark));
-      final result = await Process.run('/usr/bin/open', [file.path]);
-      if (result.exitCode != 0) toast("Couldn't open the table");
-    } on Exception {
+    if (!await _openPage([
+      watch.repository,
+      ...?watch.labels?.toList()?..sort(),
+      'labels',
+    ], table.toHtml(dark: dark))) {
       toast("Couldn't open the table");
     }
+  }
+
+  /// Writes [html] to a local page named after [name] (rewritten each time:
+  /// always the latest) and opens it in the browser; false if it couldn't.
+  Future<bool> _openPage(List<String> name, String html) async {
+    try {
+      // Small, and written at once (widget tests run in fake time, where
+      // async file I/O never finishes).
+      final directory = Directory('${Directory.systemTemp.path}/polaris')
+        ..createSync(recursive: true);
+      final file = File(
+        '${directory.path}/'
+        '${name.join('-').replaceAll(RegExp(r'[^A-Za-z0-9_.-]+'), '_')}.html',
+      )..writeAsStringSync(html);
+      return await widget.github.openInBrowser(file.uri);
+    } on Exception {
+      return false;
+    }
+  }
+
+  /// [watches]' open issues as a page in the browser, filtered there
+  /// (issue_list_html.dart): each repo's card labels ([labelFilters])
+  /// applied; the Status row starts without [hiddenStatuses] and, with
+  /// [assignees] (the toolbar role's logins), People on its people.
+  Future<void> _openIssueList(
+    List<IssueWatch> watches, {
+    Set<String> hiddenStatuses = const {},
+    Map<String, Set<String>> labelFilters = const {},
+    Set<String>? assignees,
+  }) async {
+    final toast = toaster(context);
+    final sections = [
+      for (final watch in watches)
+        (
+          watch: watch,
+          issues:
+              widget.monitor
+                  .resultFor(watch)
+                  .withLabels(labelFilters[watch.repoKey])
+                  .snapshot
+                  ?.issues ??
+              const <GitHubIssue>[],
+          cardLabels: labelFilters[watch.repoKey],
+        ),
+    ];
+    final watch = watches.first;
+    final title = switch ((watches.length, watch.assignee)) {
+      (> 1, _) => 'Open Issues',
+      (_, null) => '${watch.repoName} · Open Issues',
+      (_, '') => '${watch.repoName} · New',
+      (_, final login?) => '${watch.repoName} · $login',
+    };
+    final html = issueListHtml(
+      title: title,
+      sections: sections,
+      hiddenStatuses: hiddenStatuses,
+      // The role's people on these issues, like the card's bars.
+      people: switch (assignees) {
+        null => null,
+        final who => {
+          for (final section in sections)
+            for (final issue in section.issues)
+              for (final login in issue.assignees)
+                if (who.contains(login.toLowerCase())) login,
+        },
+      },
+      dark: Theme.of(context).brightness == Brightness.dark,
+    );
+    final name = watches.length > 1
+        ? ['all', 'issues']
+        : [
+            watch.repository,
+            ...?labelFilters[watch.repoKey]?.toList()?..sort(),
+            watch.assignee ?? '',
+            'issues',
+          ];
+    if (!await _openPage(name, html)) toast("Couldn't open the issue list");
   }
 
   /// One watch card.
@@ -963,19 +1032,13 @@ class _DashboardState extends State<Dashboard> {
                 ),
               ),
             ),
-            onOpenGroup: (watch, hidden) => Navigator.of(context).push<void>(
-              MaterialPageRoute<void>(
-                builder: (_) => IssueListPage(
-                  monitor: widget.monitor,
-                  github: widget.github,
-                  watch: watch,
-                  hiddenStatuses: hidden,
-                  labelFilters: {repoKey: ?labelFilter},
-                  // The card's role carries over, except into the unassigned
-                  // list (nobody's role).
-                  assignees: watch.assignee == null ? roleMembers : null,
-                ),
-              ),
+            onOpenGroup: (watch, hidden) => _openIssueList(
+              [watch],
+              hiddenStatuses: hidden,
+              labelFilters: {repoKey: ?labelFilter},
+              // The card's role carries over, except into the unassigned
+              // list (nobody's role).
+              assignees: watch.assignee == null ? roleMembers : null,
             ),
           ),
         ),
@@ -1235,26 +1298,14 @@ class _DashboardState extends State<Dashboard> {
                                   child: InkWell(
                                     onTap: repoList.isEmpty
                                         ? null
-                                        : () =>
-                                              Navigator.of(context).push<void>(
-                                                MaterialPageRoute<void>(
-                                                  builder: (_) =>
-                                                      IssueListPage.all(
-                                                        monitor: monitor,
-                                                        github: widget.github,
-                                                        watches: [
-                                                          for (final repo
-                                                              in repoList)
-                                                            repo.watch,
-                                                        ],
-                                                        // The footer counts
-                                                        // every status.
-                                                        labelFilters: {
-                                                          ..._labelFilters,
-                                                        },
-                                                      ),
-                                                ),
-                                              ),
+                                        // The footer counts every status.
+                                        : () => _openIssueList(
+                                            [
+                                              for (final repo in repoList)
+                                                repo.watch,
+                                            ],
+                                            labelFilters: {..._labelFilters},
+                                          ),
                                     child: Text(
                                       [
                                         plural(repositories.length, 'repo'),

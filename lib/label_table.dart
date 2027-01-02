@@ -168,17 +168,21 @@ class LabelTable {
     String count(LabelTableCell cell) => cell.url == null
         ? '<span class="zero">0</span>'
         : linked(cell.url, '${cell.count}');
+    // Colored like the Open Issues page's labels (GitHub's): solid in
+    // light, a tint with lighter text in dark; gray without a color.
     String pill(LabelTableRow row) {
-      final hex = row.label == null ? null : row.color;
-      final name = e(row.label ?? 'No label');
-      if (hex == null || hex.length != 6) {
-        return '<span class="pill">$name</span>';
-      }
-      final value = int.tryParse(hex, radix: 16) ?? 0;
+      var hex = row.label == null ? null : row.color;
+      if (hex == null || hex.length != 6) hex = '8b949e';
+      final value = int.tryParse(hex, radix: 16) ?? 0x8b949e;
       final r = value >> 16 & 0xff, g = value >> 8 & 0xff, b = value & 0xff;
       final light = (0.299 * r + 0.587 * g + 0.114 * b) > 150;
-      return '<span class="pill" style="background:#$hex;border-color:#$hex;'
-          'color:${light ? '#1f2328' : '#fff'}">$name</span>';
+      int lift(int c) => c + 80 > 255 ? 255 : c + 80;
+      return '<span class="pill" style="'
+          '--light-bg:#$hex;--light-fg:${light ? '#1f2328' : '#fff'};'
+          '--dark-bg:rgba($r,$g,$b,.18);'
+          '--dark-fg:rgb(${lift(r)},${lift(g)},${lift(b)});'
+          '--dark-border:rgba($r,$g,$b,.4)">'
+          '${e(row.label ?? 'No label')}</span>';
     }
 
     final out = StringBuffer()
@@ -274,8 +278,11 @@ tr.total th.label { font-weight: 600; }
 .team { font-size: 10px; color: var(--muted); height: 13px; }
 img { width: 24px; height: 24px; border-radius: 50%; display: block; margin: 2px auto; }
 .name { font-size: 11px; white-space: nowrap; }
-.pill { display: inline-block; padding: 1px 8px; border-radius: 10px;
-  font-size: 11px; font-weight: 500; border: 1px solid var(--line); white-space: nowrap; }
+.pill { display: inline-flex; align-items: center; height: 20px; padding: 0 7px;
+  border-radius: 10px; font-size: 11px; font-weight: 500; white-space: nowrap;
+  border: 1px solid transparent; background: var(--light-bg); color: var(--light-fg); }
+:root[data-theme=dark] .pill { background: var(--dark-bg); color: var(--dark-fg);
+  border-color: var(--dark-border); }
 a { color: var(--link); font-weight: 600; text-decoration: none;
   font-variant-numeric: tabular-nums; }
 a:hover { text-decoration: underline; }

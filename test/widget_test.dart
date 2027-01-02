@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 
@@ -254,7 +255,7 @@ void main() {
   );
 
   testWidgets(
-    'card header opens GitHub and the footer lists every repo in-app',
+    'card header opens GitHub and the footer lists every repo in a page',
     (tester) async {
       final github = _GitHubFixture();
       final monitor = IssueMonitor(
@@ -276,7 +277,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // The count opens GitHub; the name opens the repo's in-app list.
+      // The count opens GitHub; the name opens the repo's list page.
       await tester.tap(
         find.descendant(
           of: find.byKey(const ValueKey('card-count')).first,
@@ -289,31 +290,23 @@ void main() {
 
       await tester.tap(find.text('first'));
       await tester.pumpAndSettle();
-      expect(find.text('Open Issues'), findsOneWidget);
-      expect(find.text('Issue in example/first'), findsOneWidget);
-      expect(find.text('Issue in example/second'), findsNothing);
-      await tester.pageBack();
-      await tester.pumpAndSettle();
+      var page = _openedPage(github);
+      expect(page['title'], 'first · Open Issues');
+      expect(page['single'], isTrue);
+      expect(_pageTitles(page), ['Issue in example/first']);
 
       await tester.tap(find.byTooltip('View all open issues'));
       await tester.pumpAndSettle();
-      expect(find.text('Open Issues'), findsOneWidget);
+      page = _openedPage(github);
+      expect(page['scope'], '2 repos');
       expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('open-count')),
-          matching: find.text('2'),
-        ),
-        findsOneWidget,
+        _pageTitles(page),
+        unorderedEquals(['Issue in example/first', 'Issue in example/second']),
       );
-      expect(find.text('2 repos'), findsOneWidget);
-      expect(find.text('Issue in example/first'), findsOneWidget);
-      expect(find.text('Issue in example/second'), findsOneWidget);
-
-      await tester.tap(find.text('Search on GitHub'));
-      await tester.pumpAndSettle();
-      expect(github.openedUrls.last.path, '/issues');
+      // Its Search on GitHub spans both repos.
+      expect(page['searchPath'], 'https://github.com/issues');
       expect(
-        github.openedUrls.last.queryParameters['q'],
+        page['base'],
         'is:issue is:open repo:example/first repo:example/second',
       );
     },
@@ -1409,8 +1402,9 @@ void main() {
       ]),
       watches: [],
     );
+    final github = _GitHubFixture();
     await tester.pumpWidget(
-      PolarisApp(monitor: monitor, github: _GitHubFixture(), store: store),
+      PolarisApp(monitor: monitor, github: github, store: store),
     );
     await tester.pumpAndSettle();
 
@@ -1435,9 +1429,10 @@ void main() {
 
     expect(_newIssues(1), findsOneWidget);
     await tap(find.byTooltip('View all open issues'));
-    expect(find.text('Open Issues'), findsOneWidget);
-    expect(find.text('Unassigned open issue'), findsOneWidget);
-    expect(find.text('Assigned open issue'), findsOneWidget);
+    expect(
+      _pageTitles(_openedPage(github)),
+      unorderedEquals(['Unassigned open issue', 'Assigned open issue']),
+    );
   });
 
   testWidgets('adds, edits and deletes a monitor using GitHub options', (
@@ -2496,11 +2491,9 @@ void main() {
     expect(second, findsOneWidget);
   });
 
-  testWidgets('Open Issues Status row starts from the card it came from', (
+  testWidgets('the list page starts from the card it came from', (
     tester,
   ) async {
-    await tester.binding.setSurfaceSize(const Size(420, 900));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
     final github = _GitHubFixture();
     final monitor = IssueMonitor(
       openIssues: (_) async => IssueSnapshot([
@@ -2521,191 +2514,21 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final titles = ['Todo one', 'Todo two', 'In the backlog', 'Under review'];
-    List<String> shown() => [
-      for (final title in titles)
-        if (find.text(title).evaluate().isNotEmpty) title,
-    ];
-    Future<void> tap(String key) async {
-      await tester.tap(find.byKey(ValueKey(key)));
-      await tester.pumpAndSettle();
-    }
-
-    // The card counts 2 (Todo); the page opens on the same 2 issues.
+    // The card counts 2 (Todo); the page has every issue, its Status row
+    // starting with the card's hidden ones off, so it shows the same 2.
     expect(
       tester.widget<Text>(find.byKey(const ValueKey('card-total'))).data,
       '2',
     );
     await tester.tap(find.text('first'));
     await tester.pumpAndSettle();
-    expect(shown(), ['Todo one', 'Todo two']);
-    expect(find.text('2 / 4'), findsOneWidget);
-    // Collapsed: the summary names the statuses carried over.
-    expect(find.text('Status: Todo'), findsOneWidget);
-    await tester.tap(find.text('Search on GitHub'));
-    await tester.pumpAndSettle();
-    expect(
-      github.openedUrls.last.queryParameters['q'],
-      allOf(contains('-status:"Backlog"'), contains('-status:"In review"')),
-    );
-
-    // Every status is a choice, with its count; more can be turned on.
-    await tap('issue-filters-toggle');
-    for (final (status, count) in [
-      ('Backlog', '1'),
-      ('Todo', '2'),
-      ('In review', '1'),
-    ]) {
-      expect(
-        find.descendant(
-          of: find.byKey(ValueKey('issue-status-$status')),
-          matching: find.text(count),
-        ),
-        findsOneWidget,
-      );
-    }
-    // Off pills are grayed out; on pills keep their color.
-    bool off(String status) => find
-        .descendant(
-          of: find.byKey(ValueKey('issue-status-$status')),
-          matching: find.byKey(const ValueKey('filter-off')),
-        )
-        .evaluate()
-        .isNotEmpty;
-    expect(off('Backlog'), isTrue);
-    expect(off('In review'), isTrue);
-    expect(off('Todo'), isFalse);
-    await tap('issue-status-In review');
-    expect(shown(), ['Todo one', 'Todo two', 'Under review']);
-    expect(find.text('3 / 4'), findsOneWidget);
-
-    await tap('issue-statuses-all');
-    expect(shown(), titles);
-    expect(find.textContaining(' / 4'), findsNothing);
-
-    // Status combines with People.
-    await tap('issue-statuses-clear');
-    await tap('issue-status-Backlog');
-    expect(shown(), ['In the backlog']);
-    await tap('issue-status-Todo');
-    await tap('issue-persons-clear');
-    await tap('issue-person-bob');
-    expect(shown(), ['Todo two']);
-    // People pills read as on / off too.
-    bool personOff(String login) => find
-        .descendant(
-          of: find.byKey(ValueKey('issue-person-$login')),
-          matching: find.byKey(const ValueKey('filter-off')),
-        )
-        .evaluate()
-        .isNotEmpty;
-    expect(personOff('alice'), isTrue);
-    expect(personOff('bob'), isFalse);
-
-    // The footer's "open issues" counts every status: no status filter.
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(find.textContaining('4 open issues'), findsOneWidget);
-    await tester.tap(find.byTooltip('View all open issues'));
-    await tester.pumpAndSettle();
-    expect(shown(), titles);
-    expect(find.textContaining(' / 4'), findsNothing);
-  });
-
-  testWidgets('Open Issues Tags row selects tags, with All and Clear', (
-    tester,
-  ) async {
-    // Narrow window: the tags wrap so every one stays reachable.
-    await tester.binding.setSurfaceSize(const Size(320, 900));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    final github = _GitHubFixture();
-    var fetches = 0;
-    final monitor = IssueMonitor(
-      openIssues: (_) async => IssueSnapshot([
-        if (++fetches > 0) _issue(1, 'Bug only', labels: ['bug']),
-        _issue(2, 'Phone only', labels: ['iOS']),
-        _issue(3, 'Both', labels: ['bug', 'iOS']),
-        _issue(4, 'Plain'),
-      ]),
-      watches: [const IssueWatch.tagged('example/first')],
-    );
-    await tester.pumpWidget(
-      PolarisApp(monitor: monitor, github: github, store: _MemoryStore()),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('first'));
-    await tester.pumpAndSettle();
-    // Filters start collapsed; open them.
-    await tester.tap(find.byKey(const ValueKey('issue-filters-toggle')));
-    await tester.pumpAndSettle();
-
-    final titles = ['Bug only', 'Phone only', 'Both', 'Plain'];
-    List<String> shown() => [
-      for (final title in titles)
-        if (find.text(title).evaluate().isNotEmpty) title,
-    ];
-    Future<void> tap(String key) async {
-      await tester.tap(find.byKey(ValueKey(key)));
-      await tester.pumpAndSettle();
-    }
-
-    expect(find.byKey(const ValueKey('issue-tags')), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    // Each tag carries its issue count: bug and iOS are on 2 issues each,
-    // "No labels" on 1.
-    for (final (tag, count) in [('bug', '2'), ('iOS', '2'), ('', '1')]) {
-      expect(
-        find.descendant(
-          of: find.byKey(ValueKey('issue-tag-$tag')),
-          matching: find.text(count),
-        ),
-        findsOneWidget,
-      );
-    }
-    expect(find.byTooltip('Select all labels'), findsOneWidget);
-    expect(find.byTooltip('Unselect all labels'), findsOneWidget);
-    expect(shown(), titles);
-
-    // Unselect bug: issues that only have bug drop out.
-    await tap('issue-tag-bug');
-    expect(shown(), ['Phone only', 'Both', 'Plain']);
-
-    await tap('issue-tags-clear');
-    expect(shown(), isEmpty);
-
-    await tap('issue-tag-iOS');
-    expect(shown(), ['Phone only', 'Both']);
-    // Filtered: "2 / 4" issues in the header.
-    expect(find.text('2 / 4'), findsOneWidget);
-    // Collapsed while filtering: a one-line summary with Reset.
-    await tap('issue-filters-toggle');
-    expect(find.byKey(const ValueKey('issue-tags')), findsNothing);
-    expect(find.text('Labels: iOS'), findsOneWidget);
-    await tap('issue-filters-toggle');
-    await tester.tap(find.text('Search on GitHub'));
-    await tester.pumpAndSettle();
-    expect(
-      github.openedUrls.last.queryParameters['q'],
-      endsWith('label:"iOS"'),
-    );
-
-    await tap('issue-tags-all');
-    expect(shown(), titles);
-    expect(find.text('4 / 4'), findsNothing);
-
-    // Reset from the collapsed summary clears every filter.
-    await tap('issue-tags-clear');
-    await tap('issue-filters-toggle');
-    await tap('issue-filters-reset');
-    expect(shown(), titles);
-    expect(find.byKey(const ValueKey('issue-filters-summary')), findsNothing);
-    await tap('issue-filters-toggle');
-
-    // The header has no filter note, and a reload button.
-    expect(find.textContaining('Filtered'), findsNothing);
-    final before = fetches;
-    await tap('issue-list-refresh');
-    expect(fetches, before + 1);
+    expect(github.openedUrls.last.scheme, 'file');
+    final page = _openedPage(github);
+    expect(_pageTitles(page), hasLength(4));
+    expect(page['hidden'], unorderedEquals(['Backlog', 'In review']));
+    expect(page['people'], isNull);
+    expect(page['searchPath'], 'https://github.com/example/first/issues');
+    expect(page['base'], 'is:issue is:open');
   });
 
   testWidgets('repo search starts with the usual owner filled in', (
@@ -2788,129 +2611,6 @@ void main() {
     expect(height(), full + 80);
   });
 
-  testWidgets('Open Issues shows status as the leading icon, like GitHub', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(600, 900));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    final monitor = IssueMonitor(
-      openIssues: (_) async => IssueSnapshot([
-        _issue(1, 'Planned', status: 'Todo'),
-        _issue(2, 'Working', status: 'In progress'),
-        _issue(3, 'Reviewing', status: 'In review'),
-        _issue(4, 'Waiting', status: 'Backlog'),
-        _issue(5, 'Untracked'),
-      ]),
-      watches: [const IssueWatch.tagged('example/first')],
-    );
-    await tester.pumpWidget(
-      PolarisApp(
-        monitor: monitor,
-        github: _GitHubFixture(),
-        store: _MemoryStore(),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('first'));
-    await tester.pumpAndSettle();
-
-    Finder icon(String kind) => find.byKey(ValueKey('status-icon-$kind'));
-    expect(icon('todo'), findsOneWidget);
-    expect(icon('inProgress'), findsOneWidget);
-    expect(icon('inReview'), findsOneWidget);
-    // Backlog and no status: the plain open-issue icon.
-    expect(icon('open'), findsNWidgets(2));
-    // No status pills in the rows any more; the name shows on hover.
-    expect(find.text('Todo'), findsNothing);
-    expect(find.byTooltip('In review'), findsOneWidget);
-  });
-
-  testWidgets('Open Issues People row: avatar, name and count per assignee', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(600, 900));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    final monitor = IssueMonitor(
-      openIssues: (_) async => IssueSnapshot([
-        _issue(1, 'Alice bug', assignees: ['pft-Alice'], labels: ['bug']),
-        _issue(2, 'Alice phone', assignees: ['pft-Alice'], labels: ['iOS']),
-        _issue(3, 'Bob bug', assignees: ['Bob'], labels: ['bug']),
-        _issue(4, 'Nobody'),
-      ]),
-      watches: [const IssueWatch.tagged('example/first')],
-    );
-    await tester.pumpWidget(
-      PolarisApp(
-        monitor: monitor,
-        github: _GitHubFixture(),
-        store: _MemoryStore(),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('first'));
-    await tester.pumpAndSettle();
-    // Header: repo name and reload sit at the right end.
-    final reload = tester.getRect(
-      find.byKey(const ValueKey('issue-list-refresh')),
-    );
-    final repoName = tester.getRect(
-      find.descendant(
-        of: find.byType(Scaffold).last,
-        matching: find.text('first'),
-      ),
-    );
-    expect(reload.right, greaterThan(600 - 40));
-    expect(reload.left - repoName.right, lessThan(12));
-
-    // Filters start collapsed; open them.
-    await tester.tap(find.byKey(const ValueKey('issue-filters-toggle')));
-    await tester.pumpAndSettle();
-
-    final titles = ['Alice bug', 'Alice phone', 'Bob bug', 'Nobody'];
-    List<String> shown() => [
-      for (final title in titles)
-        if (find.text(title).evaluate().isNotEmpty) title,
-    ];
-    Future<void> tap(String key) async {
-      await tester.tap(find.byKey(ValueKey(key)));
-      await tester.pumpAndSettle();
-    }
-
-    final alice = find.byKey(const ValueKey('issue-person-pft-Alice'));
-    // Avatar and count only; the name (without pft-) is a hover tooltip.
-    expect(find.descendant(of: alice, matching: find.text('2')), findsOne);
-    expect(
-      find.descendant(of: alice, matching: find.text('Alice')),
-      findsNothing,
-    );
-    expect(
-      find.descendant(of: alice, matching: find.byTooltip('Alice')),
-      findsOneWidget,
-    );
-    expect(find.text('Unassigned'), findsNothing);
-    expect(find.byTooltip('Unassigned'), findsOneWidget);
-
-    // Only Alice.
-    await tap('issue-persons-clear');
-    expect(shown(), isEmpty);
-    await tap('issue-person-pft-Alice');
-    expect(shown(), ['Alice bug', 'Alice phone']);
-
-    // People and Tags together: Alice's bug issues.
-    await tap('issue-tags-clear');
-    await tap('issue-tag-bug');
-    expect(shown(), ['Alice bug']);
-
-    // Unassigned issues.
-    await tap('issue-tags-all');
-    await tap('issue-persons-clear');
-    await tap('issue-person-');
-    expect(shown(), ['Nobody']);
-
-    await tap('issue-persons-all');
-    expect(shown(), titles);
-  });
-
   testWidgets("a card's count leaves out statuses hidden in the top bar", (
     tester,
   ) async {
@@ -2935,46 +2635,6 @@ void main() {
     String count() =>
         tester.widget<Text>(find.byKey(const ValueKey('card-total'))).data!;
     expect(count(), '2');
-  });
-
-  testWidgets('all-repos page: a repo heading folds its issues away', (
-    tester,
-  ) async {
-    final monitor = IssueMonitor(
-      openIssues: (repository) async =>
-          IssueSnapshot([_issue(1, 'Issue in $repository')]),
-      watches: [
-        const IssueWatch.tagged('example/first'),
-        const IssueWatch.tagged('example/second'),
-      ],
-    );
-    await tester.pumpWidget(
-      PolarisApp(
-        monitor: monitor,
-        github: _GitHubFixture(),
-        store: _MemoryStore(),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('View all open issues'));
-    await tester.pumpAndSettle();
-
-    final first = find.text('Issue in example/first');
-    final second = find.text('Issue in example/second');
-    expect(first, findsOneWidget);
-    expect(second, findsOneWidget);
-
-    final heading = find.byKey(const ValueKey('repo-header-example/first'));
-    // The heading counts its issues.
-    expect(find.descendant(of: heading, matching: find.text('1')), findsOne);
-    await tester.tap(heading);
-    await tester.pumpAndSettle();
-    expect(first, findsNothing);
-    expect(second, findsOneWidget);
-
-    await tester.tap(heading);
-    await tester.pumpAndSettle();
-    expect(first, findsOneWidget);
   });
 
   testWidgets(
@@ -3167,23 +2827,13 @@ void main() {
       ),
     );
 
-    // The card title's list starts on the same 3: People = RD's people.
+    // The card title's page starts on the same 3: People = RD's people on
+    // these issues.
     await tester.tap(find.text('first'));
     await tester.pumpAndSettle();
-    expect(find.text('Open Issues'), findsOneWidget);
-    expect(find.text('3 / 5'), findsOneWidget);
-    for (final title in ['A', 'B', 'D']) {
-      expect(find.text(title), findsOneWidget, reason: title);
-    }
-    expect(find.text('C'), findsNothing);
-    await tester.tap(find.text('Search on GitHub'));
-    await tester.pumpAndSettle();
-    expect(
-      github.openedUrls.last.queryParameters['q'],
-      endsWith('(assignee:ray OR assignee:Rita)'),
-    );
-    await tester.pageBack();
-    await tester.pumpAndSettle();
+    final page = _openedPage(github);
+    expect(page['people'], unorderedEquals(['ray', 'Rita', 'rita']));
+    expect(_pageTitles(page), hasLength(5));
 
     await pick('QA');
     expect(total(), '1');
@@ -4089,3 +3739,21 @@ Finder _newIssues(int count) => find.descendant(
   of: find.byKey(const ValueKey('new-issues')),
   matching: find.text('$count'),
 );
+
+/// The data of the page Polaris last opened in the browser (a local HTML
+/// file: issue_list_html.dart).
+Map<String, dynamic> _openedPage(_GitHubFixture github) {
+  final html = File(github.openedUrls.last.toFilePath()).readAsStringSync();
+  return jsonDecode(
+    RegExp(
+      r'<script type="application/json" id="data">(.*?)</script>',
+      dotAll: true,
+    ).firstMatch(html)!.group(1)!.replaceAll(r'<\/', '</'),
+  );
+}
+
+/// The issue titles on a page from [_openedPage].
+List<String> _pageTitles(Map<String, dynamic> page) => [
+  for (final repo in page['repos'] as List)
+    for (final issue in repo['issues'] as List) issue['title'] as String,
+];

@@ -39,7 +39,7 @@ Polaris 透過本機的 `gh` 查詢 GitHub，也不另外保存你的帳號密�
 
 | 位置 | 說明 | 點了會怎樣 |
 | --- | --- | --- |
-| 卡片標題 | Repo 名稱 | 在 App 內打開該 Repo 的 Issue 清單 |
+| 卡片標題 | Repo 名稱 | 在瀏覽器打開該 Repo 的 Issue 清單 |
 | 右上角數字 | 目前顯示的 Issue 總數 | 在 GitHub 打開同樣的查詢 |
 | 總數左邊的紅色徽章 | 尚未指派的新 Issue 數量（不受 Status 設定影響），沒有時不顯示 | 在 GitHub 查看這些 Issue |
 | 🏷 Label 列 | 這張卡片只看哪些 Label，`All labels` 代表全部 | 打開 Label 清單，勾選要看的 Label |
@@ -64,7 +64,7 @@ Polaris 透過本機的 `gh` 查詢 GitHub，也不另外保存你的帳號密�
 
 ### 4. Issue 清單
 
-從卡片標題或成員長條進入 Issue 清單時，會帶入卡片當下顯示的狀態，所以清單一開始的數量和你點的數字一樣。之後可以用上方的 **Filter** 依狀態（Status）、Label 或負責人（People）自由組合篩選，只影響這次瀏覽，不會改到設定。點 Issue 會在瀏覽器開啟該 Issue；**Search on GitHub** 會在 GitHub 打開同樣條件的搜尋。
+Issue 清單會在瀏覽器開一個本機網頁（點卡片標題、成員長條或底部的 repo／issue 數都會開）。一開始會帶入卡片當下顯示的狀態和角色，所以數量和你點的數字一樣。之後可以用上方一直展開的三排篩選，依狀態（Status）、Label 或負責人（People）自由組合，每排右邊有 All／None；只影響這一頁，不會改到設定，有篩選時上方會出現 **Reset filters**。點 Issue 會開啟該 Issue；**Search on GitHub** 會在 GitHub 打開同樣條件的搜尋；右上角可切換深淺色（預設跟 App 一樣）。網頁是點開當下的資料，要看最新的，回 Polaris 再點一次。
 
 ### 5. Assignee check：狀態和負責人的 team 對不上
 
