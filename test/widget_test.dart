@@ -3154,12 +3154,15 @@ void main() {
       github.openedUrls.last.queryParameters['q'],
       endsWith('(assignee:ray OR assignee:Rita)'),
     );
-    await tester.tap(find.text('Todo: 1'));
+    // RD's footer: S1 / S2 / S3, then Review and Backlog only.
+    expect(find.text('Todo: 1'), findsNothing);
+    expect(find.text('In progress: 1'), findsNothing);
+    await tester.tap(find.text('Backlog: 1'));
     await tester.pumpAndSettle();
     expect(
       github.openedUrls.last.queryParameters['q'],
       allOf(
-        contains('status:"Todo"'),
+        contains('status:"Backlog"'),
         endsWith('(assignee:ray OR assignee:Rita)'),
       ),
     );

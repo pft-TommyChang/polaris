@@ -102,7 +102,7 @@ Issue 的狀態應該跟負責人的角色一致：In review 該在 QA 手上驗
   滑鼠移上去會顯示名稱，點一下在 GitHub 打開。前兩個有新項目時圖示會出現紅點，點開後消失（項目關閉或被移走不會亮紅點）。每次更新時一起重查。
 - 三個數字後面的紫色 **@ N** 是未讀的 mention（有人在 Issue 或 PR 裡 @你），0 也顯示，有未讀時出現紅點。點一下列出這些 mention（最新在上，標題最多兩行，下面是誰說了什麼）；點其中一則會直接開到那則留言，並在 GitHub 標成已讀，從清單消失。清單底部有 **Mark All as Read** 和 **Open Mentions on GitHub**。在 GitHub 網頁或手機上讀過的，約一分鐘內這裡也會消失。只有最新留言真的 @你 時才發通知，之後的一般回覆只安靜列在清單裡；@team（整個團隊被 @）不算。
 - macOS 選單列也會顯示同樣這些數字，紅點相同。點選單列圖示會列出三種數字和 **Mentions of Me**（未讀 mention 數，0 也顯示），點任一項在 GitHub 打開；有未讀 mention 時下面多一段 **Mentions**（最多 10 則，點一則開啟並標已讀，另有 **Mark All as Read**）；**Open Polaris** 叫出視窗。
-- 右上角的角色按鈕（**RD** / **QA** / **PM** / **All**）決定卡片要看誰的 Issue：選 RD 時，長條圖、總數和底部標籤只算 assignee 裡有 RD team 成員的 Issue，長條也只顯示 RD 的人；All 是全部。點一下就套用，會記住你的選擇。各角色是哪些 team 在 Setting → Teams 設定。紅色徽章（未指派）和 ⚠ 不受角色影響。
+- 右上角的角色按鈕（**RD** / **QA** / **PM** / **All**）決定卡片要看誰的 Issue：選 RD 時，長條圖、總數和底部標籤只算 assignee 裡有 RD team 成員的 Issue，長條也只顯示 RD 的人；All 是全部。卡片底部一律列出 S1 / S2 / S3，後面的狀態標籤依角色：RD、PM 列 Review 和 Backlog，QA 列 Todo 和 In progress，All 全部列出（只影響顯示，不影響計數）。點一下就套用，會記住你的選擇。各角色是哪些 team 在 Setting → Teams 設定。紅色徽章（未指派）和 ⚠ 不受角色影響。
 - 右上角按 ⟳ 或 **⌘R** 立即更新；外圈會隨著距離下次自動更新的時間填滿。
 
 ### 7. 設定（右下角 ⚙）

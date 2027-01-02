@@ -90,6 +90,7 @@ class IssueCard extends StatelessWidget {
     this.groupByLabel = false,
     this.onLabelMenu,
     this.onOpenLabelTable,
+    this.footerStatuses,
     this.onCheckAssignees,
     this.onOpenNewIssues,
     this.qaMembers,
@@ -135,6 +136,10 @@ class IssueCard extends StatelessWidget {
   /// The footer's table icon (left of collapse): labels by person, a page
   /// in the browser.
   final VoidCallback? onOpenLabelTable;
+
+  /// The footer's status tags, lowercase (the toolbar's role's); null
+  /// lists every status.
+  final Set<String>? footerStatuses;
 
   /// Already narrowed by [labelFilter]; [allIssues] is the unfiltered list
   /// the label menu is built from.
@@ -583,21 +588,26 @@ class IssueCard extends StatelessWidget {
                                       onTap: () =>
                                           openRoleGitHub(severityUrl(severity)),
                                     ),
+                                // The role's statuses (All: every one).
                                 for (final entry in counts.entries)
-                                  _Tag(
-                                    label:
-                                        '${entry.key.statusLabel}: ${entry.value}',
-                                    color: entry.key.colorFor(context),
-                                    tooltip:
-                                        'Open ${entry.key.statusLabel} on GitHub',
-                                    onTap: () => openRoleGitHub(
-                                      IssueWatch(
-                                        repository,
-                                        null,
-                                        entry.key,
-                                      ).url,
+                                  if (footerStatuses?.contains(
+                                        entry.key.toLowerCase(),
+                                      ) ??
+                                      true)
+                                    _Tag(
+                                      label:
+                                          '${entry.key.statusLabel}: ${entry.value}',
+                                      color: entry.key.colorFor(context),
+                                      tooltip:
+                                          'Open ${entry.key.statusLabel} on GitHub',
+                                      onTap: () => openRoleGitHub(
+                                        IssueWatch(
+                                          repository,
+                                          null,
+                                          entry.key,
+                                        ).url,
+                                      ),
                                     ),
-                                  ),
                               ],
                             ),
                           ),

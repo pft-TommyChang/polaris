@@ -9,20 +9,29 @@ export 'notify_kind.dart';
 /// Who's who on GitHub (Setting → Teams): each role is one or more teams,
 /// given as "org/team-slug".
 enum TeamRole {
-  rd('RD', [
-    'perfect-corp/app-ap',
-    'perfect-corp/app-ai',
-    'perfect-corp/ai-at',
-    'perfect-corp/mt',
-    'perfect-corp/server',
-  ]),
-  pm('PM', ['perfect-corp/pm']),
-  qa('QA', ['perfect-corp/qa']);
+  rd(
+    'RD',
+    footerStatuses: {'in review', 'backlog'},
+    [
+      'perfect-corp/app-ap',
+      'perfect-corp/app-ai',
+      'perfect-corp/ai-at',
+      'perfect-corp/mt',
+      'perfect-corp/server',
+    ],
+  ),
+  pm('PM', footerStatuses: {'in review', 'backlog'}, ['perfect-corp/pm']),
+  qa('QA', footerStatuses: {'todo', 'in progress'}, ['perfect-corp/qa']);
 
-  const TeamRole(this.label, this.defaultTeams);
+  const TeamRole(this.label, this.defaultTeams, {required this.footerStatuses});
 
   final String label;
   final List<String> defaultTeams;
+
+  /// With this role picked, the status tags a card's footer lists
+  /// (lowercase), after S1 / S2 / S3; All lists every status. Only what's
+  /// shown: the counts don't change.
+  final Set<String> footerStatuses;
 
   /// Teams from free text: separated by commas, spaces or new lines.
   static List<String> parse(String text) => [

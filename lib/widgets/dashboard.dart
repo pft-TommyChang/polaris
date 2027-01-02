@@ -918,6 +918,7 @@ class _DashboardState extends State<Dashboard> {
             cardHeight: widget.settings.value.cardHeight,
             showCounts: widget.settings.value.showCounts,
             groupByLabel: widget.settings.value.groupByLabel,
+            footerStatuses: widget.settings.value.role?.footerStatuses,
             onOpenLabelTable: () =>
                 _openLabelTable(watch, repoResult, hiddenStatuses),
             onLabelMenu: (label) =>
