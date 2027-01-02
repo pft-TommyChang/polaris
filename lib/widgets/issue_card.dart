@@ -88,6 +88,7 @@ class IssueCard extends StatelessWidget {
     this.cardHeight = ViewSettings.defaultCardHeight,
     this.showCounts = false,
     this.groupByLabel = false,
+    this.onLabelMenu,
     this.onCheckAssignees,
     this.onOpenNewIssues,
     this.qaMembers,
@@ -125,6 +126,10 @@ class IssueCard extends StatelessWidget {
   /// several counts in each; Basic labels left out) instead of one per
   /// assignee.
   final bool groupByLabel;
+
+  /// Label mode: a label's bar was right-clicked (not Others', which
+  /// holds several).
+  final ValueChanged<String>? onLabelMenu;
 
   /// Already narrowed by [labelFilter]; [allIssues] is the unfiltered list
   /// the label menu is built from.
@@ -495,6 +500,15 @@ class IssueCard extends StatelessWidget {
                                       name: name,
                                       shortenName: labels == null,
                                       hover: hover,
+                                      onSecondaryTap: switch ((
+                                        onLabelMenu,
+                                        labels,
+                                      )) {
+                                        (final onMenu?, final labels?)
+                                            when labels.length == 1 =>
+                                          () => onMenu(labels.single),
+                                        _ => null,
+                                      },
                                       maxCount: maxCount,
                                       statusOrder: counts.keys,
                                       showCounts: showCounts,
@@ -728,6 +742,7 @@ class _MemberBar extends StatefulWidget {
     required this.name,
     this.shortenName = true,
     this.hover,
+    this.onSecondaryTap,
     required this.maxCount,
     required this.statusOrder,
     required this.onTap,
@@ -745,6 +760,10 @@ class _MemberBar extends StatefulWidget {
   /// Label mode: what hovering the name shows (Others' labels); otherwise
   /// the whole name, when it doesn't fit.
   final String? hover;
+
+  /// A right-click on the bar (a label's: its menu); null leaves it to
+  /// the card's menu.
+  final VoidCallback? onSecondaryTap;
   final int maxCount;
   final Iterable<String> statusOrder;
   final VoidCallback onTap;
@@ -835,6 +854,7 @@ class _MemberBarState extends State<_MemberBar> {
       tooltip: tooltip,
       child: InkWell(
         onTap: widget.onTap,
+        onSecondaryTap: widget.onSecondaryTap,
         onHover: (hovered) => setState(() => _hovered = hovered),
         // No ripple over the whole column: pressing lightens the bar itself,
         // the same area hovering lights up.

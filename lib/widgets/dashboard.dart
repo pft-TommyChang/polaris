@@ -758,10 +758,27 @@ class _DashboardState extends State<Dashboard> {
     toast(copied ? 'Card copied to the clipboard' : "Couldn't copy the card");
   }
 
-  void _showCardMenu(int index, String cardKey) {
+  /// [label]: a label bar was right-clicked; Add Card for it comes first,
+  /// unless the repo already has a card for just that label.
+  void _showCardMenu(int index, String cardKey, {String? label}) {
     final watch = widget.monitor.watches[index];
     final settings = widget.settings.value;
+    final labelCarded =
+        label != null &&
+        widget.monitor.watches.any(
+          (other) =>
+              other.repoKey == watch.repoKey &&
+              other.labels?.length == 1 &&
+              other.labels!.single == label,
+        );
     widget.contextMenu.show([
+      if (label != null && !labelCarded) ...[
+        ContextMenuItem(
+          'Add Card for "$label"',
+          onSelected: () => _addWatch(index, {label}),
+        ),
+        null,
+      ],
       // Same repo and tags, right below this card.
       ContextMenuItem(
         'Clone',
@@ -827,6 +844,8 @@ class _DashboardState extends State<Dashboard> {
             cardHeight: widget.settings.value.cardHeight,
             showCounts: widget.settings.value.showCounts,
             groupByLabel: widget.settings.value.groupByLabel,
+            onLabelMenu: (label) =>
+                _showCardMenu(_indexOf(watch), cardKey, label: label),
             repo: repoResult.withLabels(labelFilter),
             allIssues: repoIssues,
             labelFilter: labelFilter,
