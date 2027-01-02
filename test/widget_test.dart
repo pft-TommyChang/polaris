@@ -2529,6 +2529,8 @@ void main() {
     expect(page['people'], isNull);
     expect(page['searchPath'], 'https://github.com/example/first/issues');
     expect(page['base'], 'is:issue is:open');
+    // It opens on By Label & Assignee.
+    expect(page['tab'], 'table');
   });
 
   testWidgets('repo search starts with the usual owner filled in', (

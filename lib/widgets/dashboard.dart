@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 import 'dart:async';
 
@@ -15,7 +14,6 @@ import '../native_window.dart';
 import '../role_teams.dart';
 import '../seen_unassigned.dart';
 import '../issue_list_html.dart';
-import '../label_table.dart';
 import '../view_settings.dart';
 import '../watch_store.dart';
 import 'account_chip.dart';
@@ -816,69 +814,6 @@ class _DashboardState extends State<Dashboard> {
     ]);
   }
 
-  /// A card's labels by person as a local HTML page, opened in the
-  /// browser: its issues (its labels and statuses applied) for every team,
-  /// people grouped RD, PM, QA; each count opens the same issues on GitHub.
-  Future<void> _openLabelTable(
-    IssueWatch watch,
-    WatchedIssues repo,
-    Set<String> hiddenStatuses,
-  ) async {
-    final toast = toaster(context);
-    final labelFilter = watch.labels;
-    final issues = repo.withLabels(labelFilter).snapshot?.issues ?? const [];
-    final hidden = hiddenStatuses.intersection({
-      for (final issue in issues) issue.status ?? '',
-    });
-    final title = '${watch.repoName} · Open Issues';
-    // What's counted, under the title.
-    final subtitle = [
-      'By label and assignee',
-      watch.labelsLabel,
-      if (hidden.isNotEmpty)
-        'Hiding ${[for (final status in hidden) status.statusLabel].join(', ')}',
-    ].join(' · ');
-    // The page starts in the app's look (Setting → Theme, as shown now).
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final table = LabelTable.build(
-      title: title,
-      subtitle: subtitle,
-      issues: [
-        for (final issue in issues)
-          if (!hidden.contains(issue.status ?? '')) issue,
-      ],
-      teams: {
-        for (final role in TeamRole.values) role: _roleTeams.members(role),
-      },
-      urlFor: ({login, label, without}) {
-        final url = IssueWatch(
-          watch.repository,
-          login,
-        ).urlWithoutStatuses(hidden);
-        final terms = [
-          url.queryParameters['q'] ?? '',
-          if (label != null) 'label:${jsonEncode(label)}',
-          // No label: none of the table's feature labels.
-          for (final name in (without ?? const <String>{}).toList()..sort())
-            '-label:${jsonEncode(name)}',
-        ];
-        return withLabelQuery(
-          url.replace(
-            queryParameters: {...url.queryParameters, 'q': terms.join(' ')},
-          ),
-          labelFilter,
-        );
-      },
-    );
-    if (!await _openPage([
-      watch.repository,
-      ...?watch.labels?.toList()?..sort(),
-      'labels',
-    ], table.toHtml(dark: dark))) {
-      toast("Couldn't open the table");
-    }
-  }
-
   /// Writes [html] to a local page named after [name] (rewritten each time:
   /// always the latest) and opens it in the browser; false if it couldn't.
   Future<bool> _openPage(List<String> name, String html) async {
@@ -906,6 +841,7 @@ class _DashboardState extends State<Dashboard> {
     Set<String> hiddenStatuses = const {},
     Map<String, Set<String>> labelFilters = const {},
     Set<String>? assignees,
+    IssuePageTab tab = IssuePageTab.table,
   }) async {
     final toast = toaster(context);
     final sections = [
@@ -943,6 +879,13 @@ class _DashboardState extends State<Dashboard> {
                 if (who.contains(login.toLowerCase())) login,
         },
       },
+      // Who's on which team, for the table (RD first when in several).
+      teams: {
+        for (final role in TeamRole.values.reversed)
+          for (final login in _roleTeams.members(role) ?? const <String>{})
+            login: role.label,
+      },
+      tab: tab,
       dark: Theme.of(context).brightness == Brightness.dark,
     );
     final name = watches.length > 1
@@ -988,8 +931,6 @@ class _DashboardState extends State<Dashboard> {
             showCounts: widget.settings.value.showCounts,
             groupByLabel: widget.settings.value.groupByLabel,
             footerStatuses: widget.settings.value.role?.footerStatuses,
-            onOpenLabelTable: () =>
-                _openLabelTable(watch, repoResult, hiddenStatuses),
             onLabelMenu: (label) =>
                 _showCardMenu(_indexOf(watch), cardKey, label: label),
             repo: repoResult.withLabels(labelFilter),

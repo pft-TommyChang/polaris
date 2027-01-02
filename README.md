@@ -64,7 +64,9 @@ Polaris 透過本機的 `gh` 查詢 GitHub，也不另外保存你的帳號密�
 
 ### 4. Issue 清單
 
-Issue 清單會在瀏覽器開一個本機網頁（點卡片標題、成員長條或底部的 repo／issue 數都會開）。一開始會帶入卡片當下顯示的狀態和角色，所以數量和你點的數字一樣。之後可以用上方一直展開的三排篩選，依狀態（Status）、Label 或負責人（People）自由組合，每排右邊有 All／None；只影響這一頁，不會改到設定，有篩選時上方會出現 **Reset filters**。點 Issue 會開啟該 Issue；**Search on GitHub** 會在 GitHub 打開同樣條件的搜尋；右上角可切換深淺色（預設跟 App 一樣）。網頁是點開當下的資料，要看最新的，回 Polaris 再點一次。
+Issue 清單會在瀏覽器開一個本機網頁（點卡片標題、成員長條或底部的 repo／issue 數都會開）。一開始會帶入卡片當下顯示的狀態和角色，所以數量和你點的數字一樣。之後可以用上方一直展開的三排篩選，依狀態（Status）、Label 或負責人（People）自由組合，每排右邊有 All／None，People 的 All／None 下面還有 **RD**、**PM**、**QA**，點了只選那個 team 的人；只影響這一頁，不會改到設定，有篩選時上方會出現 **Reset filters**。點 Issue 會開啟該 Issue；**Search on GitHub** 會在 GitHub 打開同樣條件的搜尋；右上角可切換深淺色（預設跟 App 一樣）。網頁是點開當下的資料，要看最新的，回 Polaris 再點一次。
+
+網頁上方有兩個分頁，預設開在 **Summary**（表格：左欄是功能類 label，bug、S1、ios 這類不列，最後一列是 No label；上排是負責人，依 RD、PM、QA、Other 分組，每組有標題、淡色底和分隔線；最右一欄和最下一列是 Total，每張 issue 只算一次），另一個是 **Issues**（清單，每張有序號，並寫出負責人；沒人負責的標紅色 Unassigned）。兩個分頁都跟著上方的篩選，表格裡的數字、人和 label 都可以點，會在 GitHub 打開同樣條件的搜尋。
 
 ### 5. Assignee check：狀態和負責人的 team 對不上
 

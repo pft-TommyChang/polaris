@@ -89,7 +89,6 @@ class IssueCard extends StatelessWidget {
     this.showCounts = false,
     this.groupByLabel = false,
     this.onLabelMenu,
-    this.onOpenLabelTable,
     this.footerStatuses,
     this.onCheckAssignees,
     this.onOpenNewIssues,
@@ -132,10 +131,6 @@ class IssueCard extends StatelessWidget {
   /// Label mode: a label's bar was right-clicked (not Others', which
   /// holds several).
   final ValueChanged<String>? onLabelMenu;
-
-  /// The footer's table icon (left of collapse): labels by person, a page
-  /// in the browser.
-  final VoidCallback? onOpenLabelTable;
 
   /// The footer's status tags, lowercase (the toolbar's role's); null
   /// lists every status.
@@ -613,23 +608,6 @@ class IssueCard extends StatelessWidget {
                           ),
                         ),
                       ),
-                      // Open issues by label and assignee, a page in the
-                      // browser.
-                      if (onOpenLabelTable case final onOpen?)
-                        IconButton(
-                          key: const ValueKey('label-matrix'),
-                          tooltip: 'Open issues by label and assignee',
-                          onPressed: onOpen,
-                          constraints: const BoxConstraints.tightFor(
-                            width: 24,
-                            height: _footerHeight,
-                          ),
-                          padding: EdgeInsets.zero,
-                          icon: const Icon(
-                            Icons.table_chart_outlined,
-                            size: 15,
-                          ),
-                        ),
                       IconButton(
                         onPressed: onCollapse,
                         constraints: const BoxConstraints.tightFor(
